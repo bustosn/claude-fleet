@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { query, forkSession, getSessionMessages, type SDKUserMessage, type Query } from '@anthropic-ai/claude-agent-sdk';
-import { beforePrompt } from './rewind.js';
+import { beforePrompt, turnEnd } from './rewind.js';
 import { createFleetServer, FLEET_TOOL_NAMES } from './fleetTools.js';
 import { QA_BUILTIN_TOOLS, qaToolNames, type QaChatInfo, type QaToolSink } from './qa/tools.js';
 import { summarizeInput, editPreview, todoList, cut } from './sources/conversations.js';
@@ -73,6 +73,13 @@ export class ChatManager extends EventEmitter {
     this.chats.set(chat.id, chat);
     if (lazy) chat.sleep(); else chat.start();
     return chat;
+  }
+
+  /** Fork: a new chat on a copy of a conversation, all of it or up to the end of the turn holding `uuid`. The original is not touched. */
+  async fork(sessionId: string, { cwd, uuid, model, permissionMode, title }: { cwd: string; uuid?: string; model?: string; permissionMode?: string; title: string }): Promise<Chat> {
+    const upToMessageId = uuid ? turnEnd(await getSessionMessages(sessionId, { includeSystemMessages: true }), uuid) : undefined;
+    const { sessionId: copy } = await forkSession(sessionId, { upToMessageId, title: `${title} (fork)` });
+    return this.open({ sessionId: copy, cwd, model, permissionMode });
   }
 
   // Reopened chats come back asleep (no Claude process) and wake on first use, so a restart does not boot every saved chat, and its MCP servers, at once.

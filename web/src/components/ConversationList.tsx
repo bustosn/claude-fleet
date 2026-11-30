@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Copy, Download, FolderInput, MessageSquare, Pencil, Pin, PinOff, Send, SquareTerminal, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Copy, Download, FolderInput, GitBranch, MessageSquare, Pencil, Pin, PinOff, Send, SquareTerminal, Trash2 } from 'lucide-react';
 import { api, type Conversation } from '../lib/api';
 import { age, shortPath } from '../lib/format';
 import { actions, useStore } from '../lib/store';
@@ -8,6 +8,7 @@ import { useContextMenu, type MenuItem } from './ContextMenu';
 import { BackgroundCount } from './ui';
 import { exportConversation, forwardLastReply, openMove } from './SidebarDialogs';
 import { SectionHeader, useSectionOpen } from './SectionHeader';
+import { forkChat, forkConversation } from '../views/chat/Fork';
 
 /** Saved conversations, pinned first then newest, that are not currently running anywhere. Running ones live under their worktree in the tree.
  *  Archived ones (by hand, or idle for two weeks) sit in a collapsed group at the bottom. Right-click a row for everything else. */
@@ -44,6 +45,7 @@ export function ConversationList() {
   const items = (c: Conversation): MenuItem[] => [
     { label: 'Open', icon: MessageSquare, onSelect: () => resume(c) },
     { label: 'Rename…', icon: Pencil, onSelect: () => rename(c.sessionId, c.title) },
+    { label: 'Fork chat', icon: GitBranch, onSelect: () => c.chat ? forkChat(c.chat.id) : forkConversation(c.sessionId) },
     c.pinned ? { label: 'Unpin', icon: PinOff, onSelect: () => pin(c, false) } : { label: 'Pin to top', icon: Pin, onSelect: () => pin(c, true) },
     c.archived ? { label: 'Restore from archive', icon: ArchiveRestore, onSelect: () => archive(c, false) } : { label: 'Archive', icon: Archive, onSelect: () => archive(c, true) },
     { label: 'Move to project…', icon: FolderInput, onSelect: () => openMove(c.sessionId, c.title, c.locatedBy === 'pinned' ? c.worktree : null) },

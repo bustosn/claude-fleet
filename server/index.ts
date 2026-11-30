@@ -186,6 +186,12 @@ app.post('/api/conversations/:sessionId/archive', (req, res) => {
   collector.archive(req.params.sessionId, req.body?.archived !== false);
   res.json({ ok: true });
 });
+app.post('/api/conversations/:sessionId/fork', async (req, res) => {
+  const c = collector.conversations.find(x => x.sessionId === req.params.sessionId);
+  if (!c) return res.status(404).json({ error: 'no such conversation' });
+  const cwd = c.cwd && fs.existsSync(c.cwd) ? c.cwd : config.reposRoot;
+  try { res.json((await chats.fork(c.sessionId, { cwd, title: c.title })).summary()); } catch (err) { res.status(500).json({ error: errText(err) }); }
+});
 app.post('/api/conversations/:sessionId/pin', (req, res) => {
   if (!UUID.test(req.params.sessionId)) return res.status(400).json({ error: 'bad session id' });
   collector.pinToTop(req.params.sessionId, req.body?.pinned !== false);
@@ -362,6 +368,11 @@ app.post('/api/chats/:id/mode', guarded(async (c, req) => { await c.setPermissio
 app.post('/api/chats/:id/effort', guarded(async (c, req) => { await c.setEffort(req.body?.effort ? String(req.body.effort) : null); return c.summary(); }));
 app.get('/api/chats/:id/context', guarded(c => c.contextUsage()));
 app.post('/api/chats/:id/rewind', guarded((c, req) => c.rewind(String(req.body?.uuid || ''), req.body?.dryRun !== false)));
+// Fork: a new chat branched from this one, whole or from one of its messages, with the same folder, model and mode.
+app.post('/api/chats/:id/fork', guarded(async (c, req) => {
+  if (!c.sessionId) throw new Error('nothing to fork yet; send a first message');
+  return (await chats.fork(c.sessionId, { cwd: c.cwd, uuid: req.body?.uuid ? String(req.body.uuid) : undefined, model: c.model, permissionMode: c.permissionMode, title: c.title })).summary();
+}));
 // Rewind and retry: the chat continues from before one of your messages. The uncut transcript is archived, not deleted, so it can still be found.
 app.post('/api/chats/:id/rewind-conversation', guarded(async (c, req) => {
   const r = await c.rewindConversation(String(req.body?.uuid || ''), !!req.body?.files, String(req.body?.text || ''));

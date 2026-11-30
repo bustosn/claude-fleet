@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { History, Pencil, Undo2 } from 'lucide-react';
+import { GitBranch, History, Pencil, Undo2 } from 'lucide-react';
 import { api, type RewindPreview } from '../../lib/api';
 import { actions } from '../../lib/store';
+import { forkChat } from './Fork';
 
 /** A prompt you sent that the chat can go back to. */
 export interface Prompt { uuid: string; text: string }
@@ -101,12 +102,13 @@ export function RewindPicker({ chatId, prompts, onClose }: { chatId: string; pro
   );
 }
 
-/** The actions under one of your messages: rewind (files, conversation, or both), and edit on the last one. Only while the chat is idle. */
+/** The actions under one of your messages: rewind (files, conversation, or both) and edit on the last one, only while the chat is idle; fork any time. */
 export function MessageActions({ chatId, prompt, idle, last }: { chatId: string; prompt: Prompt; idle: boolean; last: boolean }) {
   const [rewinding, setRewinding] = useState(false);
   return (
     <span className="msg-actions">
       {last && <button className="rewind-btn" disabled={!idle} onClick={() => rewindTo(chatId, prompt)} title="Edit this message: the conversation goes back to before it and the text returns to the message box"><Pencil size={12} aria-hidden="true" /> Edit</button>}
+      <button className="rewind-btn" onClick={() => forkChat(chatId, prompt.uuid)} title="Fork from here: a new chat with the conversation up to this message and its reply"><GitBranch size={12} aria-hidden="true" /> Fork</button>
       <button className="rewind-btn" disabled={!idle} onClick={() => setRewinding(true)} title="Restore files, the conversation, or both to before this message"><Undo2 size={12} aria-hidden="true" /> Rewind</button>
       {rewinding && <RewindDialog chatId={chatId} prompt={prompt} onClose={() => setRewinding(false)} />}
     </span>

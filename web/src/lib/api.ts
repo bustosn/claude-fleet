@@ -17,6 +17,8 @@ export const api = {
   history: (sessionId: string) => j<{ history: ChatEvent[] }>(`/api/conversations/${sessionId}/history`).then(r => r.history),
   setHome: (sessionId: string, worktree: string | null) => post<{ ok: true }>(`/api/conversations/${sessionId}/home`, { worktree }),
   rename: (sessionId: string, title: string) => post<{ ok: true; title: string }>(`/api/conversations/${sessionId}/rename`, { title }),
+  /** A new chat on a copy of a saved conversation. */
+  forkConversation: (sessionId: string) => post<ChatSummary>(`/api/conversations/${sessionId}/fork`),
   pin: (sessionId: string, pinned: boolean) => post<{ ok: true }>(`/api/conversations/${sessionId}/pin`, { pinned }),
   openWorktree: (path: string, how: 'editor' | 'folder') => post<{ ok: true }>('/api/worktrees/open', { path, how }),
   ideList: (root: string, dir: string) => j<IdeEntry[]>(`/api/ide/list?root=${encodeURIComponent(root)}&dir=${encodeURIComponent(dir)}`),
@@ -54,6 +56,8 @@ export const api = {
   setMode: (id: string, mode: string) => post<ChatSummary>(`/api/chats/${id}/mode`, { mode }),
   setEffort: (id: string, effort: string | null) => post<ChatSummary>(`/api/chats/${id}/effort`, { effort }),
   context: (id: string) => j<ContextUsage>(`/api/chats/${id}/context`),
+  /** A new chat branched from this one: all of it, or through the turn of message `uuid`. */
+  forkChat: (id: string, uuid?: string) => post<ChatSummary>(`/api/chats/${id}/fork`, { uuid }),
   rewind: (id: string, uuid: string, dryRun: boolean) => post<RewindPreview>(`/api/chats/${id}/rewind`, { uuid, dryRun }),
   /** The chat goes on from before message `uuid`; `files` restores files first. `text` comes back on the chat's `rewound` event for the composer. */
   rewindConversation: (id: string, uuid: string, files: boolean, text: string) => post<{ ok: true; files: RewindPreview | null }>(`/api/chats/${id}/rewind-conversation`, { uuid, files, text }),

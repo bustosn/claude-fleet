@@ -13,6 +13,7 @@ import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../sh
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
 import { ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
 import { MessageActions, RewindPicker, useEditLast, type Prompt } from './chat/Rewind';
+import { ForkButton } from './chat/Fork';
 
 type Entry =
   | { k: 'user'; id: number; text: string; origin: MessageOrigin; attachments?: string[]; uuid?: string }
@@ -319,6 +320,7 @@ function ChatPane({ chatId, draft, onRewound }: { chatId: string; draft: string;
         </div>
         <Status state={state.status} />
         <button className="btn sm ghost" onClick={rename} title="Rename"><Pencil size={13} aria-hidden="true" /> Rename</button>
+        <ForkButton chatId={chatId} disabled={!s?.sessionId} />
         <button className="btn sm ghost" onClick={() => setForward(true)} title="Send text to another live chat"><ArrowRight size={13} aria-hidden="true" /> Send to chat</button>
         <button className="btn sm ghost" disabled={state.status !== 'running'} onClick={() => api.interrupt(chatId)} title="Interrupt the current turn"><Square size={12} aria-hidden="true" /> Stop</button>
         <button className="btn sm ghost" onClick={() => api.endChat(chatId).then(() => actions.toast('Chat ended'))} title="End this chat process"><X size={13} aria-hidden="true" /> End</button>
