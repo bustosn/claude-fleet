@@ -166,6 +166,12 @@ dialog label { display: grid; gap: 4px; margin-bottom: 10px; font-size: 12px; co
 /* backdrop-filter makes the header its own stacking context, so its dropdowns (MCP, model) can only rise above the
    chat log if the header itself sits above it. */
 .chat-head { position: relative; z-index: 10; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 8px 18px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 80%, transparent); backdrop-filter: blur(10px); }
+.chat-pane { position: relative; z-index: 11; display: flex; flex-direction: column; flex: none; min-height: 0; max-width: 70vw; border-left: 1px solid var(--line); background: var(--surface); }
+.chat-pane-resize { position: absolute; left: -3px; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 1; }
+.chat-pane-resize:hover { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.chat-pane-head { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.chat-pane-body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }
+.pane-btn.on { background: var(--selected); color: var(--accent); }
 .chat-col { width: 100%; max-width: 860px; margin: 0 auto; display: grid; gap: 10px; }
 .chat-log { padding: 20px 20px 12px; }
 

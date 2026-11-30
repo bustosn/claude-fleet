@@ -24,6 +24,7 @@ import { openFile, openFolder, preview, rawImage, statRefs, suggestFiles } from 
 import { ConflictError, Ide } from './ide.js';
 import { grep } from './ideGrep.js';
 import * as git from './ideGit.js';
+import * as chatGit from './chatGit.js';
 import { LspManager, type LspKind } from './lsp.js';
 import { run, errText } from './util.js';
 
@@ -364,6 +365,10 @@ app.get('/api/chats/:id/context', guarded(c => c.contextUsage()));
 app.post('/api/chats/:id/rewind', guarded((c, req) => c.rewind(String(req.body?.uuid || ''), req.body?.dryRun !== false)));
 app.post('/api/chats/:id/tasks/:taskId/stop', guarded(async (c, req) => { await c.stopTask(req.params.taskId); return { ok: true }; }));
 app.get('/api/chats/:id/files/suggest', guarded(async (c, req) => suggestFiles(c.cwd, String(req.query.q || ''))));
+// The Changes pane: what the chat's checkout changed since its branch left the base (uncommitted work included), and one file's two sides.
+const baseOf = (req: Request) => req.query.base ? String(req.query.base) : null;
+app.get('/api/chats/:id/changes', guarded((c, req) => chatGit.changes(c.cwd, baseOf(req))));
+app.get('/api/chats/:id/changes/file', guarded((c, req) => chatGit.fileDiff(c.cwd, baseOf(req), String(req.query.path || ''))));
 // `!` commands: run in the chat's own shell. Output streams on the chat's event feed; the model only sees it when sent.
 app.post('/api/chats/:id/shell', (req, res) => {
   const c = chats.get(req.params.id); if (!c) return res.status(404).json({ error: 'no such chat' });

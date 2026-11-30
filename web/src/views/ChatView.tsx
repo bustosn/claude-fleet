@@ -12,6 +12,7 @@ import { AttachmentChips, MAX_ATTACHMENT, clipboardImages, fmtBytes, readAttachm
 import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../shared/types';
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
 import { ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, RewindButton, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
+import { PaneButtons, PaneHost, closePane, openInChanges, openPane, type PaneContext } from './chat';
 
 type Entry =
   | { k: 'user'; id: number; text: string; origin: MessageOrigin; attachments?: string[]; uuid?: string }
@@ -276,6 +277,7 @@ export function ChatView({ chatId }: { chatId: string }) {
     const a = (e.target as HTMLElement).closest<HTMLElement>('a.file-link'); if (!a?.dataset.path) return;
     e.preventDefault();
     const path = a.dataset.path, line = a.dataset.line ? Number(a.dataset.line) : null;
+    if (a.dataset.changes != null && !modKey(e)) { openInChanges(chatId, path); return; }
     if (modKey(e)) api.openFile(chatId, path, 'editor', line ?? undefined).catch(err => actions.toast(err.message, 'error'));
     else setViewing({ path, line });
   };
@@ -287,8 +289,12 @@ export function ChatView({ chatId }: { chatId: string }) {
     try { await api.rename(s.sessionId, next.trim()); actions.toast('Renamed'); } catch (err: any) { actions.toast(err.message, 'error'); }
   };
 
+  const paneCtx: PaneContext = { chatId, summary: s, status: state.status, todos: state.todos, edits: state.entries.filter(e => e.k === 'tool' && !!e.edit && !!e.result).length,
+    open: (id, arg) => openPane(chatId, id, arg), close: () => closePane(chatId) };
+
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col"
+    <div className="flex min-h-0 min-w-0 flex-1">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col"
       onDragEnter={e => { if (!isFileDrag(e) || state.status === 'ended') return; e.preventDefault(); dragDepth.current++; setDragging(true); }}
       onDragOver={e => { if (isFileDrag(e) && state.status !== 'ended') { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
       onDragLeave={e => { if (isFileDrag(e) && --dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false); } }}
@@ -303,6 +309,7 @@ export function ChatView({ chatId }: { chatId: string }) {
             {s?.forked && <><span aria-hidden="true">·</span><span className="shrink-0">forked copy</span></>}
           </div>
         </div>
+        <PaneButtons ctx={paneCtx} />
         <Status state={state.status} />
         <button className="btn sm ghost" onClick={rename} title="Rename"><Pencil size={13} aria-hidden="true" /> Rename</button>
         <button className="btn sm ghost" onClick={() => setForward(true)} title="Send text to another live chat"><ArrowRight size={13} aria-hidden="true" /> Send to chat</button>
@@ -348,6 +355,8 @@ export function ChatView({ chatId }: { chatId: string }) {
 
       {viewing && <FileViewer key={`${viewing.path}:${viewing.line}`} chatId={chatId} path={viewing.path} line={viewing.line} onClose={() => setViewing(null)} />}
       {forward && <ForwardDialog fromChatId={chatId} text={[...state.entries].reverse().find(e => e.k === 'assistant')?.text || ''} onClose={() => setForward(false)} />}
+    </div>
+    <PaneHost ctx={paneCtx} />
     </div>
   );
 }
@@ -632,7 +641,7 @@ function ToolRow({ e }: { e: ToolEntry }) {
       <div className="flex min-w-0 items-baseline gap-2">
         <span className={`shrink-0 font-semibold ${fleet ? 'text-warn' : 'text-info'}`}>{toolLabel(e.name)}</span>
         {shell ? <span className="min-w-0 truncate text-fg-muted">{e.description || ''}</span>
-          : FILE_TOOLS.test(e.name) && e.input ? <a className="file-link mono min-w-0 truncate" href="#" data-path={e.input} title={`Open ${e.input} (${MOD}click: VS Code)`}>{e.input}</a>
+          : FILE_TOOLS.test(e.name) && e.input ? <a className="file-link mono min-w-0 truncate" href="#" data-path={e.input} data-changes={e.name === 'Read' ? undefined : ''} title={e.name === 'Read' ? `Open ${e.input} (${MOD}click: VS Code)` : `Show the change in the Changes pane (${MOD}click: VS Code)`}>{e.input}</a>
           : <span className="mono min-w-0 truncate">{e.input}</span>}
         {r && !shell && <span className={`ml-auto shrink-0 text-[11px] ${r.isError ? 'text-crit' : 'text-fg-faint'}`}>{r.isError ? 'error' : ''}</span>}
       </div>
