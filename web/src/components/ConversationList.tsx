@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Copy, Download, FolderInput, MessageSquare, Pencil, Pin, PinOff, Send, SquareTerminal, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Bell, BellOff, ChevronDown, ChevronRight, Copy, Download, FolderInput, MessageSquare, Pencil, Pin, PinOff, Send, SquareTerminal, Trash2 } from 'lucide-react';
 import { api, type Conversation } from '../lib/api';
 import { age, shortPath } from '../lib/format';
 import { actions, useStore } from '../lib/store';
 import { openTerminal } from '../lib/terminal';
+import { isMuted, setMuted, usePrefs } from '../lib/prefs';
 import { useContextMenu, type MenuItem } from './ContextMenu';
 import { BackgroundCount } from './ui';
 import { exportConversation, forwardLastReply, openMove } from './SidebarDialogs';
@@ -18,6 +19,7 @@ export function ConversationList() {
   const open = useSectionOpen('convos');
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [menu, openMenu] = useContextMenu();
+  usePrefs(p => p.muted);
   if (!snap) return null;
   const q = filter.toLowerCase();
   // Running ones live under their worktree in the tree; a running one with no repo (a one-off) is listed here instead.
@@ -46,6 +48,7 @@ export function ConversationList() {
     { label: 'Rename…', icon: Pencil, onSelect: () => rename(c.sessionId, c.title) },
     c.pinned ? { label: 'Unpin', icon: PinOff, onSelect: () => pin(c, false) } : { label: 'Pin to top', icon: Pin, onSelect: () => pin(c, true) },
     c.archived ? { label: 'Restore from archive', icon: ArchiveRestore, onSelect: () => archive(c, false) } : { label: 'Archive', icon: Archive, onSelect: () => archive(c, true) },
+    isMuted(c.sessionId, c.chat?.id) ? { label: 'Unmute notifications', icon: Bell, onSelect: () => setMuted(false, c.sessionId, c.chat?.id) } : { label: 'Mute notifications', icon: BellOff, onSelect: () => setMuted(true, c.sessionId, c.chat?.id) },
     { label: 'Move to project…', icon: FolderInput, onSelect: () => openMove(c.sessionId, c.title, c.locatedBy === 'pinned' ? c.worktree : null) },
     'separator',
     { label: 'Send last reply to a chat…', icon: Send, onSelect: () => forwardLastReply(c.sessionId, { title: c.title }) },
