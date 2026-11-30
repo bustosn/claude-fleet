@@ -361,7 +361,7 @@ export class Chat extends EventEmitter {
 
   start() {
     const opts: any = {
-      cwd: this.cwd, model: this.model, permissionMode: this.permissionMode,
+      cwd: this.cwd, model: this.model, permissionMode: this.permissionMode, allowDangerouslySkipPermissions: true, // lets the header's Bypass entry switch a live chat; QA reviewers are overridden below
       additionalDirectories: this.mgr.attachDir ? [this.mgr.attachDir] : [],
       includePartialMessages: true, env: { ...process.env, CLAUDE_CODE_ARTIFACT: '1' }, abortController: this.abort, enableFileCheckpointing: true, agentProgressSummaries: true,
       thinking: { type: 'adaptive', display: 'summarized' },
@@ -384,7 +384,7 @@ export class Chat extends EventEmitter {
       const allowed = [...QA_BUILTIN_TOOLS, ...qaToolNames(this.qa.role)];
       Object.assign(opts, {
         tools: [...QA_BUILTIN_TOOLS], allowedTools: allowed, disallowedTools: ['Bash', 'PowerShell', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Agent', 'Task'],
-        permissionMode: 'dontAsk', settingSources: [], strictMcpConfig: true, enableFileCheckpointing: false,
+        permissionMode: 'dontAsk', allowDangerouslySkipPermissions: false, settingSources: [], strictMcpConfig: true, enableFileCheckpointing: false,
         additionalDirectories: this.qa.dirs, env: { ...process.env },
         canUseTool: async (toolName: string, input: Record<string, unknown>) => allowed.includes(toolName) ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: `${toolName} is not available to QA reviewers; use Read, Grep, Glob and the fleet tools.` },
       });

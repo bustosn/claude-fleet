@@ -11,7 +11,8 @@ import { ForwardDialog } from '../components/SidebarDialogs';
 import { AttachmentChips, MAX_ATTACHMENT, clipboardImages, fmtBytes, readAttachment, toSend, type Pending } from '../components/Attachments';
 import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../shared/types';
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
-import { ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, RewindButton, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
+import { ModeMenu } from '../components/ModePicker';
+import { ALL_MODES, ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, RewindButton, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
 
 type Entry =
   | { k: 'user'; id: number; text: string; origin: MessageOrigin; attachments?: string[]; uuid?: string }
@@ -94,7 +95,7 @@ function apply(state: ChatState, ev: ChatEvent, history: boolean): ChatState {
     case 'model': push({ k: 'sys', text: `model set to ${ev.model}` }); if (summary) summary = { ...summary, model: ev.model }; break;
     case 'todos': todos = ev.todos; break;
     case 'background': if (summary) summary = { ...summary, background: ev.tasks }; break;
-    case 'mode': push({ k: 'sys', text: `permission mode: ${MODES.find(m => m.value === ev.mode)?.label || ev.mode}` }); if (summary) summary = { ...summary, permissionMode: ev.mode }; break;
+    case 'mode': push({ k: 'sys', text: `permission mode: ${ALL_MODES.find(m => m.value === ev.mode)?.label || ev.mode}` }); if (summary) summary = { ...summary, permissionMode: ev.mode }; break;
     case 'task': {
       const { t: _t, at: _at, ...rest } = ev;
       if (entries.some(e => e.k === 'task' && e.taskId === ev.taskId)) entries = entries.map(e => e.k === 'task' && e.taskId === ev.taskId ? { ...e, ...rest } : e);
@@ -402,22 +403,9 @@ function FileViewer({ chatId, path, line, onClose }: { chatId: string; path: str
 }
 
 
-/** Permission mode, switchable from here or with Shift+Tab in the composer. A mode outside the usual three (bypass, auto) is shown but only left, not entered. */
+/** Permission mode, switchable from here (all modes; Bypass asks first) or with Shift+Tab in the composer (the safe three). */
 function ModePicker({ chatId, mode, ready, onError }: { chatId: string; mode: string; ready: boolean; onError: (msg: string) => void }) {
-  const [busy, setBusy] = useState(false);
-  const known = MODES.some(m => m.value === mode);
-  const change = async (next: string) => {
-    if (next === mode) return;
-    setBusy(true);
-    try { await api.setMode(chatId, next); } catch (err: any) { onError(`Could not switch mode: ${err.message}`); } finally { setBusy(false); }
-  };
-  return (
-    <select className={`inline-select mode-${mode} shrink-0`} value={mode} disabled={busy || !ready} onChange={e => change(e.target.value)} aria-label="Permission mode for this chat"
-      title={`${MODES.find(m => m.value === mode)?.hint || mode}. Shift+Tab in the message box cycles modes.`}>
-      {!known && <option value={mode}>{mode}</option>}
-      {MODES.map(m => <option key={m.value} value={m.value} title={m.hint}>{m.label}</option>)}
-    </select>
-  );
+  return <ModeMenu value={mode} disabled={!ready} onPick={next => api.setMode(chatId, next).then(() => {}, err => onError(`Could not switch mode: ${err.message}`))} />;
 }
 
 /** How hard the model thinks on the following turns. */
