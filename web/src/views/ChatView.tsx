@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { ArrowRight, Brain, Code2, ExternalLink, FileText, FolderOpen, Paperclip, Pencil, Plug, Send, Square, Terminal as TerminalIcon, X } from 'lucide-react';
+import { ArrowRight, Brain, Code2, ExternalLink, FileText, FolderOpen, Mic, MicOff, Paperclip, Pencil, Plug, Send, Square, Terminal as TerminalIcon, X } from 'lucide-react';
 import { api, subscribe, type Attachment, type ChatEvent, type FilePreview, type ChatSummary, type ChatStatus, type McpServerView, type MessageOrigin, type ModelOption, type SlashCommandView } from '../lib/api';
 import { rankCommands } from '../lib/commands';
 import { md, esc, fileRefs, csvToMarkdownTable, userTables } from '../lib/markdown';
@@ -11,6 +11,7 @@ import { ForwardDialog } from '../components/SidebarDialogs';
 import { AttachmentChips, MAX_ATTACHMENT, clipboardImages, fmtBytes, readAttachment, toSend, type Pending } from '../components/Attachments';
 import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../shared/types';
 import { useDraft } from './chat/draft';
+import { useDictation } from './chat/dictation';
 import { chord, openHeaderMenu } from './chat/shortcuts';
 import { QueuedChips, useSendQueue } from './chat/queue';
 import { PromptSearch, chatHistory, recordPrompt, usePromptHistory } from './chat/history';
@@ -131,6 +132,7 @@ export function ChatView({ chatId }: { chatId: string }) {
   const stick = useRef(true);
   const [text, setText] = useState('');
   useDraft(chatId, text, setText);
+  const dict = useDictation(text, setText);
   const [forward, setForward] = useState(false);
   const [commands, setCommands] = useState<SlashCommandView[]>([]);
   const [cmdIndex, setCmdIndex] = useState(0);
@@ -204,7 +206,10 @@ export function ChatView({ chatId }: { chatId: string }) {
   const pickCommand = (c: SlashCommandView) => { setText(`/${c.name} `); setCmdDismissed(true); composer.current?.focus(); };
   const onComposerKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); cycleMode(); return; }
+    if (dict.listening && e.key === 'Escape') { e.preventDefault(); dict.cancel(); return; }
+    if (dict.listening && !e.ctrlKey && !e.metaKey && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) dict.detach();
     const ch = modKey(e) ? chord(e) : null;
+    if (ch === 'dictate') { e.preventDefault(); dict.toggle(); return; }
     if (ch === 'model') { e.preventDefault(); openHeaderMenu('Model for this chat'); return; }
     if (ch === 'effort') { e.preventDefault(); openHeaderMenu('Thinking effort for this chat'); return; }
     if (ch === 'mode') { e.preventDefault(); openHeaderMenu('Permission mode for this chat'); return; }
@@ -362,7 +367,11 @@ export function ChatView({ chatId }: { chatId: string }) {
             }} disabled={state.status === 'ended'} />
           <div className="composer-bar">
             <span className="truncate"><span className="kbd">Enter</span> {state.status === 'running' ? 'queue' : 'send'} · <span className="kbd">Shift</span>+<span className="kbd">Enter</span> new line · <span className="kbd">/</span> commands · <span className="kbd">@</span> files · <span className="kbd">!</span> shell · <span className="kbd">Shift</span>+<span className="kbd">Tab</span> mode · <span className="kbd">{isMac ? '⌘' : 'Ctrl'}</span>+<span className="kbd">Shift</span>+<span className="kbd">M</span>/<span className="kbd">E</span>/<span className="kbd">P</span>/<span className="kbd">F</span> model/effort/permissions/fast · <span className="kbd">Ctrl</span>+<span className="kbd">R</span> history{state.status === 'running' ? <> · <span className="kbd">Esc</span> stop</> : null}</span>
+            <div className="ml-auto flex items-center gap-2">
+              {dict.supported && <button className={`btn sm ghost ${dict.listening ? 'text-crit' : ''}`} type="button" disabled={state.status === 'ended'} onClick={() => { dict.toggle(); composer.current?.focus(); }} aria-pressed={dict.listening} aria-label="Dictate"
+                title={dict.listening ? 'Listening. Click to finish, Esc to cancel' : `Dictate (${isMac ? '⌘' : 'Ctrl'}+Shift+Space)`}>{dict.listening ? <MicOff size={14} aria-hidden="true" /> : <Mic size={14} aria-hidden="true" />}{dict.listening ? 'Listening…' : ''}</button>}
             <button className="send-btn" type="submit" aria-label="Send" title="Send (Enter)" disabled={state.status === 'ended' || (!text.trim() && !attachments.length)}><Send size={15} aria-hidden="true" /></button>
+            </div>
           </div>
         </div>
       </form>
