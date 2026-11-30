@@ -25,6 +25,7 @@ import { ConflictError, Ide } from './ide.js';
 import { grep } from './ideGrep.js';
 import * as git from './ideGit.js';
 import * as chatGit from './chatGit.js';
+import { PrWatcher } from './prs.js';
 import { LspManager, type LspKind } from './lsp.js';
 import { run, errText } from './util.js';
 
@@ -36,6 +37,7 @@ const stateDir = path.join(root, 'state');
 fs.mkdirSync(stateDir, { recursive: true });
 
 const chats = new ChatManager(config);
+const prs = new PrWatcher();
 const collector = new Collector(config, chats, path.join(stateDir, `homes-${config.port}.json`), path.join(stateDir, `conversation-marks-${config.port}.json`));
 chats.titleFor = id => collector.titleOf(id);
 chats.locate = (cwd, sessionId, title) => collector.locate(cwd, sessionId, title);
@@ -369,6 +371,9 @@ app.get('/api/chats/:id/files/suggest', guarded(async (c, req) => suggestFiles(c
 const baseOf = (req: Request) => req.query.base ? String(req.query.base) : null;
 app.get('/api/chats/:id/changes', guarded((c, req) => chatGit.changes(c.cwd, baseOf(req))));
 app.get('/api/chats/:id/changes/file', guarded((c, req) => chatGit.fileDiff(c.cwd, baseOf(req), String(req.query.path || ''))));
+// The PR card: the branch's pull request through gh (kept a minute), and turning on auto-merge. Creating a PR is left to the chat.
+app.get('/api/chats/:id/pr', guarded((c, req) => prs.get(c.cwd, req.query.force === '1')));
+app.post('/api/chats/:id/pr/merge', guarded((c, req) => prs.mergeWhenReady(c.cwd, ['squash', 'rebase'].includes(req.body?.method) ? req.body.method : 'merge')));
 // `!` commands: run in the chat's own shell. Output streams on the chat's event feed; the model only sees it when sent.
 app.post('/api/chats/:id/shell', (req, res) => {
   const c = chats.get(req.params.id); if (!c) return res.status(404).json({ error: 'no such chat' });

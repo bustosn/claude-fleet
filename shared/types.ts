@@ -418,3 +418,13 @@ export interface ChangedFile { path: string; oldPath?: string; status: 'A' | 'M'
 export interface ChatChanges { top: string | null; branch: string | null; base: string | null; mergeBase: string | null; branches: string[]; files: ChangedFile[]; error?: string }
 /** One file's two sides for the Changes pane. */
 export interface ChangeDiff { path: string; oldPath?: string; status: ChangedFile['status'] | null; base: string | null; oldText: string; newText: string; binary: boolean; tooLarge: boolean }
+
+/** One CI check on a pull request. */
+export interface PrCheck { name: string; workflow?: string; state: 'pass' | 'fail' | 'pending' | 'skipped' | 'neutral'; url: string | null }
+/** A branch's GitHub pull request as gh reports it. `unresolved` counts review threads nobody resolved (null when unknown). */
+export interface PrInfo {
+  number: number; url: string; title: string; state: 'OPEN' | 'MERGED' | 'CLOSED'; isDraft: boolean; reviewDecision: string | null; mergeStateStatus: string | null;
+  autoMerge: boolean; headRefName: string; baseRefName: string; checks: PrCheck[]; ci: 'pass' | 'fail' | 'pending' | 'none'; unresolved: number | null;
+}
+/** The PR for a chat's branch. `available` is false when gh cannot answer (not installed, not signed in, no GitHub remote), with `reason`. */
+export interface PrStatus { available: boolean; reason?: string; branch: string | null; pr: PrInfo | null; checkedAt: number }
