@@ -9,11 +9,12 @@ import { summarizeInput, editPreview, todoList, cut } from './sources/conversati
 import type { TodoItem } from '../shared/types.js';
 import type { FleetConfig } from './config.js';
 import { ShellRunner } from './shellRunner.js';
+import { sdkConfig } from './mcpConfig.js';
 import type { TerminalManager } from './terminals.js';
 import type { Teleport } from './teleport.js';
 import type { SqlManager } from './sql.js';
 import type { DialogueManager } from './dialogue.js';
-import type { AskQuestion, BackgroundTask, Attachment, ChatEvent, ContextUsage, PermissionChoice, RewindPreview, ChatStatus, ChatSummary, ContentBlock, McpServerView, MessageOrigin, ModelOption, PermissionView, SlashCommandView, TokenUsage } from '../shared/types.js';
+import type { AskQuestion, BackgroundTask, Attachment, ChatEvent, ContextUsage, PermissionChoice, RewindPreview, ChatStatus, ChatSummary, ContentBlock, McpApplyResult, McpServerConfig, McpServerView, MessageOrigin, ModelOption, PermissionView, SlashCommandView, TokenUsage } from '../shared/types.js';
 
 /** Extra CLI flags for a chat's Claude process. Chats get the same Claude in Chrome access as the terminal CLI; QA reviewers never do (read-only, no browser). */
 export function cliExtraArgs(config: Pick<FleetConfig, 'claudeInChrome'>, qa: boolean): Record<string, string | null> | undefined {
@@ -302,6 +303,26 @@ export class Chat extends EventEmitter {
     }));
   }
   async mcpReconnect(name: string) { this.wake(); if (!this.q) throw new Error('chat is not running'); await this.q.reconnectMcpServer(name); }
+  /** Servers added or changed from Fleet's MCP page while this process runs. setMcpServers swaps the whole dynamic set, so Fleet's own server rides along. */
+  private fleetMcp: unknown = null; private dynamicMcp: Record<string, McpServerConfig> = {};
+  /** Puts a server (or, with null, takes it away) into the running process. A server the process loaded from a config file at startup cannot be removed live, only turned off. */
+  async mcpApply(name: string, config: McpServerConfig | null): Promise<McpApplyResult> {
+    if (this.qa) return { applied: false, note: 'QA reviewers do not use MCP servers' };
+    if (this.asleep || !this.q || this.status === 'ended') return { applied: false, note: 'Saved. This chat loads it the next time it wakes.' };
+    if (config) {
+      const prev = this.dynamicMcp[name]; this.dynamicMcp[name] = config;
+      const r = await this.q.setMcpServers({ ...(this.fleetMcp ? { fleet: this.fleetMcp as any } : {}), ...Object.fromEntries(Object.entries(this.dynamicMcp).map(([k, v]) => [k, sdkConfig(v)])) } as any);
+      if (r.errors[name]) { if (prev) this.dynamicMcp[name] = prev; else delete this.dynamicMcp[name]; return { applied: false, note: `Saved, but this chat could not connect: ${r.errors[name]}` }; }
+      return { applied: true, note: 'Connected in this chat.' };
+    }
+    if (name in this.dynamicMcp) {
+      delete this.dynamicMcp[name];
+      await this.q.setMcpServers({ ...(this.fleetMcp ? { fleet: this.fleetMcp as any } : {}), ...Object.fromEntries(Object.entries(this.dynamicMcp).map(([k, v]) => [k, sdkConfig(v)])) } as any);
+      return { applied: true, note: 'Removed from this chat.' };
+    }
+    try { await this.q.toggleMcpServer(name, false); return { applied: true, note: 'Turned off in this chat; new chats will not have it.' }; }
+    catch { return { applied: false, note: 'Saved. This chat keeps the server until it is restarted; new chats will not have it.' }; }
+  }
   async mcpToggle(name: string, enabled: boolean) { this.wake(); if (!this.q) throw new Error('chat is not running'); await this.q.toggleMcpServer(name, enabled); }
   /** Switches the live process; the turn in flight finishes on the old model and the next one uses the new. */
   async setModel(model: string) {
@@ -366,7 +387,7 @@ export class Chat extends EventEmitter {
       includePartialMessages: true, env: { ...process.env, CLAUDE_CODE_ARTIFACT: '1' }, abortController: this.abort, enableFileCheckpointing: true, agentProgressSummaries: true,
       thinking: { type: 'adaptive', display: 'summarized' },
       systemPrompt: { type: 'preset', preset: 'claude_code' },
-      mcpServers: { fleet: createFleetServer(this.mgr, this) },
+      mcpServers: { fleet: this.fleetMcp = createFleetServer(this.mgr, this) },
       allowedTools: FLEET_TOOL_NAMES,
       canUseTool: (toolName: string, input: Record<string, unknown>, { suggestions }: any) => new Promise(resolve => {
         const id = randomUUID().slice(0, 8);

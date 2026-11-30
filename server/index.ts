@@ -20,12 +20,14 @@ import { QaManager } from './qa.js';
 import { SavedQueries, Snippets, defaultSnippets } from './sqlSaved.js';
 import { usageReport } from './usage.js';
 import { conversationHistory, exportMarkdown } from './sources/conversations.js';
+import { listMcpConfig, putMcpConfig, removeMcpConfig } from './mcpConfig.js';
 import { openFile, openFolder, preview, rawImage, statRefs, suggestFiles } from './files.js';
 import { ConflictError, Ide } from './ide.js';
 import { grep } from './ideGrep.js';
 import * as git from './ideGit.js';
 import { LspManager, type LspKind } from './lsp.js';
 import { run, errText } from './util.js';
+import type { McpScope } from '../shared/types.js';
 
 // Fleet tools are deliberately auto-approved via allowedTools; the SDK warns about that on every chat start.
 process.on('warning', w => { if ((w as any).code !== 'CLAUDE_SDK_CAN_USE_TOOL_SHADOWED') console.warn(w); });
@@ -359,6 +361,22 @@ const guarded = (fn: (c: import('./chat.js').Chat, req: Request) => Promise<unkn
   try { res.json(await fn(c, req)); } catch (e: any) { res.status(409).json({ error: String(e.message || e) }); }
 };
 app.post('/api/chats/:id/mode', guarded(async (c, req) => { await c.setPermissionMode(String(req.body?.mode || '')); return c.summary(); }));
+// MCP config files for a chat's folder (user, project, local scope), written like `claude mcp add`. A change is also applied to the running chat when the SDK allows it.
+app.get('/api/chats/:id/mcp-config', guarded(async c => listMcpConfig(c.cwd)));
+app.put('/api/chats/:id/mcp-config', guarded(async (c, req) => {
+  const b = req.body || {}, name = String(b.name || '').trim(), scope = String(b.scope) as McpScope;
+  const from = b.from && typeof b.from === 'object' ? { scope: String(b.from.scope) as McpScope, name: String(b.from.name) } : undefined;
+  const entries = putMcpConfig({ cwd: c.cwd, scope, name }, b.config, from);
+  const apply = await c.mcpApply(name, entries.find(e => e.scope === scope && e.name === name) ?? null).catch(e => ({ applied: false, note: `Saved, but not applied to this chat: ${errText(e)}` }));
+  if (from && (from.name !== name || from.scope !== scope) && !entries.some(e => e.name === from.name)) await c.mcpApply(from.name, null).catch(() => {});
+  return { entries, apply };
+}));
+app.post('/api/chats/:id/mcp-config/remove', guarded(async (c, req) => {
+  const name = String(req.body?.name || ''), scope = String(req.body?.scope) as McpScope;
+  const entries = removeMcpConfig({ cwd: c.cwd, scope, name });
+  const apply = entries.some(e => e.name === name) ? { applied: false, note: 'Removed here; the same name is still defined in another scope.' } : await c.mcpApply(name, null).catch(e => ({ applied: false, note: `Removed, but not applied to this chat: ${errText(e)}` }));
+  return { entries, apply };
+}));
 app.post('/api/chats/:id/effort', guarded(async (c, req) => { await c.setEffort(req.body?.effort ? String(req.body.effort) : null); return c.summary(); }));
 app.get('/api/chats/:id/context', guarded(c => c.contextUsage()));
 app.post('/api/chats/:id/rewind', guarded((c, req) => c.rewind(String(req.body?.uuid || ''), req.body?.dryRun !== false)));

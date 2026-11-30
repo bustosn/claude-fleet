@@ -12,6 +12,7 @@ import { AttachmentChips, MAX_ATTACHMENT, clipboardImages, fmtBytes, readAttachm
 import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../shared/types';
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
 import { ModeMenu } from '../components/ModePicker';
+import { McpManager } from '../components/McpManager';
 import { ALL_MODES, ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, RewindButton, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
 
 type Entry =
@@ -458,6 +459,14 @@ function McpPicker({ chatId, ready, onError }: { chatId: string; ready: boolean;
   const box = useRef<HTMLSpanElement>(null);
   const load = () => api.mcp(chatId).then(setServers).catch(err => { setServers([]); onError(`Could not read MCP servers: ${err.message}`); });
   useEffect(() => { if (ready) load(); }, [chatId, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Status follows the process without reopening: re-read every few seconds while the popover is open or a server is still connecting.
+  const [manage, setManage] = useState(false);
+  const settling = !!servers?.some(m => m.status === 'pending');
+  useEffect(() => {
+    if (!ready || !(open || settling)) return;
+    const t = setInterval(() => { api.mcp(chatId).then(setServers).catch(() => {}); }, 2500);
+    return () => clearInterval(t);
+  }, [chatId, ready, open, settling]);
   useEffect(() => {
     if (!open) return;
     const away = (e: globalThis.MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
@@ -484,7 +493,7 @@ function McpPicker({ chatId, ready, onError }: { chatId: string; ready: boolean;
       {open && (
         <div role="dialog" aria-label="MCP servers" className="panel absolute left-0 top-full z-30 mt-1 w-[360px] py-1 text-[12px] text-fg shadow-[var(--shadow)]">
           {servers === null && <div className="px-3 py-2 text-fg-muted">Loading…</div>}
-          {servers && !list.length && <div className="px-3 py-2 text-fg-muted">No MCP servers in this chat. Add one with <span className="mono">claude mcp add -s user</span>, then start a new chat.</div>}
+          {servers && !list.length && <div className="px-3 py-2 text-fg-muted">No MCP servers in this chat. Add one with Manage below.</div>}
           {list.map(m => (
             <div key={m.name} className="px-3 py-1.5 hover:bg-hover">
               <div className="flex items-center gap-2">
@@ -497,12 +506,14 @@ function McpPicker({ chatId, ready, onError }: { chatId: string; ready: boolean;
                 {m.status === 'needs-auth' && <button className="btn sm" onClick={login}>Sign in…</button>}
                 {m.status !== 'disabled' && m.status !== 'needs-auth' && <button className="btn sm ghost" disabled={busy === m.name} onClick={() => act(m.name, 'reconnect')}>Reconnect</button>}
                 <button className="btn sm ghost" disabled={busy === m.name} onClick={() => act(m.name, m.status === 'disabled' ? 'enable' : 'disable')}>{m.status === 'disabled' ? 'Turn on' : 'Turn off'}</button>
-                {m.scope && <span className="ml-auto self-center text-fg-faint">{m.scope}</span>}
+                {m.scope && <span className="ml-auto self-center text-fg-faint" title="Where the server is defined">{m.scope}</span>}
               </div>
             </div>
           ))}
+          <div className="mt-1 border-t border-line px-3 pt-1.5 pb-0.5"><button className="btn sm" onClick={() => { setOpen(false); setManage(true); }}>Manage servers…</button></div>
         </div>
       )}
+      {manage && <McpManager chatId={chatId} onClose={() => setManage(false)} onChanged={load} />}
     </span>
   );
 }
