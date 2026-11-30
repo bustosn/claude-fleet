@@ -13,6 +13,7 @@ import { Notifier } from './components/Notifier';
 import { MOD } from './lib/platform';
 import { registerAppShortcuts } from './lib/appShortcuts';
 import { ShortcutsOverlay } from './components/ShortcutsOverlay';
+import { startUnreadTracker } from './lib/unread';
 import { TabSwitcher } from './components/TabSwitcher';
 import { ChevronRight } from 'lucide-react';
 
@@ -30,6 +31,7 @@ export function App() {
 
   // Cmd on a Mac, where Ctrl+K and Ctrl+B are the shell's. See lib/shortcuts.ts.
   useEffect(registerAppShortcuts, []);
+  useEffect(startUnreadTracker, []);
 
   // A popped-out window: the one view under a slim header, no sidebar, tab strip or status strip.
   if (POPOUT) return (

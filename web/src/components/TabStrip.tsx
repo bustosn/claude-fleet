@@ -3,7 +3,8 @@ import { BarChart3, Bot, Code2, Database, FolderGit2, PictureInPicture2, GitBran
 import { dialogueDot } from '../views/DialogueView';
 import type { Snapshot } from '../lib/api';
 import { shortPath } from '../lib/format';
-import { BackgroundCount } from './ui';
+import { BackgroundCount, UnreadDot } from './ui';
+import { useUnread } from '../lib/unread';
 import { actions, tabKey, useStore, type Tab, type View } from '../lib/store';
 import { openTerminal } from '../lib/terminal';
 import { POPOUT, popOut } from '../lib/popout';
@@ -48,6 +49,7 @@ interface TabDrag { dragging: boolean; dropAt?: 'before' | 'after'; onDragStart:
 
 function TabButton({ tab, active, label, dragging, dropAt, onDragStart, onDragEnd, onDragOver, onDrop }: { tab: Tab; active: boolean; label: { text: string; hint: string; state?: string; bg?: number } } & TabDrag) {
   const Icon = iconFor(tab.view, label.state);
+  const unread = useUnread(tab.view.kind === 'chat' ? tab.view.chatId : null);
   const close = (e: MouseEvent) => { e.stopPropagation(); actions.closeTab(tab.key); };
   // Moves the tab into its own window; it comes back with Pop back in there.
   const pop = (e: MouseEvent) => {
@@ -61,14 +63,15 @@ function TabButton({ tab, active, label, dragging, dropAt, onDragStart, onDragEn
   return (
     <div
       role="tab" aria-selected={active} tabIndex={0} title={label.hint}
-      className="group tab" data-dragging={dragging || undefined} data-drop={dropAt}
+      className="group tab" data-unread={unread || undefined} data-dragging={dragging || undefined} data-drop={dropAt}
       draggable onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-fleet-tab', tab.key); onDragStart(); }}
       onDragEnd={onDragEnd} onDragOver={onDragOver} onDrop={onDrop}
       onClick={() => actions.go(tab.view)} onMouseDown={onDown} onAuxClick={onAux}
       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); actions.go(tab.view); } if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); actions.closeTab(tab.key); } }}
     >
       {label.state ? <span className="dot shrink-0" data-s={label.state} aria-hidden="true" /> : <Icon size={13} className="shrink-0 text-fg-faint" aria-hidden="true" />}
-      <span className="min-w-0 flex-1 truncate">{label.text}</span>
+      <span className={`min-w-0 flex-1 truncate ${unread ? 'font-semibold text-fg' : ''}`}>{label.text}</span>
+      {unread && <UnreadDot />}
       <BackgroundCount n={label.bg || 0} />
       <button className="iconbtn shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100" style={{ width: 20, height: 20 }} aria-label={`Pop out ${label.text}`} title="Pop out into its own window" onClick={pop}>
         <PictureInPicture2 size={12} aria-hidden="true" />

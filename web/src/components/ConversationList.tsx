@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Copy, Download, FolderInput, MessageSquare, Pencil, Pin, PinOff, Send, SquareTerminal, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, CircleDot, ChevronDown, ChevronRight, Copy, Download, FolderInput, MessageSquare, Pencil, Pin, PinOff, Send, SquareTerminal, Trash2 } from 'lucide-react';
 import { api, type Conversation } from '../lib/api';
 import { age, shortPath } from '../lib/format';
 import { actions, useStore } from '../lib/store';
 import { openTerminal } from '../lib/terminal';
 import { useContextMenu, type MenuItem } from './ContextMenu';
-import { BackgroundCount } from './ui';
+import { BackgroundCount, UnreadDot } from './ui';
+import { isUnread, markRead, markUnread } from '../lib/unread';
 import { exportConversation, forwardLastReply, openMove } from './SidebarDialogs';
 import { SectionHeader, useSectionOpen } from './SectionHeader';
 
@@ -43,6 +44,7 @@ export function ConversationList() {
     : actions.go({ kind: 'resume', sessionId: c.sessionId, cwd: c.cwd, title: c.title });
   const items = (c: Conversation): MenuItem[] => [
     { label: 'Open', icon: MessageSquare, onSelect: () => resume(c) },
+    ...(c.chat ? [isUnread(c.chat.id) ? { label: 'Mark as read', icon: Check, onSelect: () => markRead(c.chat!.id) } : { label: 'Mark as unread', icon: CircleDot, onSelect: () => markUnread(c.chat!.id) }] : []),
     { label: 'Rename…', icon: Pencil, onSelect: () => rename(c.sessionId, c.title) },
     c.pinned ? { label: 'Unpin', icon: PinOff, onSelect: () => pin(c, false) } : { label: 'Pin to top', icon: Pin, onSelect: () => pin(c, true) },
     c.archived ? { label: 'Restore from archive', icon: ArchiveRestore, onSelect: () => archive(c, false) } : { label: 'Archive', icon: Archive, onSelect: () => archive(c, true) },
@@ -59,12 +61,14 @@ export function ConversationList() {
   const row = (c: Conversation) => {
     const selected = (view.kind === 'resume' && view.sessionId === c.sessionId) || (view.kind === 'chat' && view.chatId === c.chat?.id) || (view.kind === 'session' && view.id === c.running?.id);
     const live = c.chat?.status || c.running?.state;
+    const unread = isUnread(c.chat?.id);
     return (
       <div key={c.sessionId} className="flex items-center" onContextMenu={e => openMenu(e, items(c))}>
-        <button className="row" aria-current={selected ? 'true' : undefined} title={`${c.firstPrompt}\n${c.repo ? `${c.repo}${c.branch ? ' / ' + c.branch : ''}` : shortPath(c.cwd)}${c.locatedBy && c.locatedBy !== 'cwd' ? `\n(placed by ${c.locatedBy})` : ''}${c.autoArchived ? '\n(archived after two weeks idle)' : ''}`} onClick={() => resume(c)}>
+        <button className="row" aria-current={selected ? 'true' : undefined} data-unread={unread || undefined} title={`${c.firstPrompt}\n${c.repo ? `${c.repo}${c.branch ? ' / ' + c.branch : ''}` : shortPath(c.cwd)}${c.locatedBy && c.locatedBy !== 'cwd' ? `\n(placed by ${c.locatedBy})` : ''}${c.autoArchived ? '\n(archived after two weeks idle)' : ''}`} onClick={() => resume(c)}>
           {live && <span className="dot" data-s={live} aria-label={live} />}
           {c.pinned && <Pin size={11} className="shrink-0 text-fg-faint" aria-label="Pinned" />}
           <span className={`grow ${c.archived ? 'text-fg-muted' : ''}`}>{c.title}</span>
+          {unread && <UnreadDot />}
           <BackgroundCount n={c.chat?.background || 0} />
           <span className="num text-[10px] text-fg-faint">{age(c.lastModified)}</span>
         </button>

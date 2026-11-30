@@ -10,6 +10,9 @@ export function BackgroundCount({ n }: { n: number }) {
   return <span className="bg-count" title={`${n} running in the background`} aria-label={`${n} running in the background`}><Layers size={11} className="animate-pulse" aria-hidden="true" /><span className="num">{n}</span></span>;
 }
 
+/** A small accent dot on a chat that has new output you have not looked at. */
+export function UnreadDot() { return <span className="unread-dot" role="img" aria-label="Unread" title="New activity" />; }
+
 /** Status dot with its label beside it, so state is never color alone. */
 export function Status({ state, label, className = '' }: { state: string; label?: string; className?: string }) {
   return (
