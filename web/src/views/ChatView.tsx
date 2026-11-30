@@ -11,6 +11,7 @@ import { ForwardDialog } from '../components/SidebarDialogs';
 import { AttachmentChips, MAX_ATTACHMENT, clipboardImages, fmtBytes, readAttachment, toSend, type Pending } from '../components/Attachments';
 import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../shared/types';
 import { useDraft } from './chat/draft';
+import { PromptSearch, chatHistory, recordPrompt, usePromptHistory } from './chat/history';
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
 import { ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, RewindButton, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
 
@@ -132,7 +133,7 @@ export function ChatView({ chatId }: { chatId: string }) {
   const [commands, setCommands] = useState<SlashCommandView[]>([]);
   const [cmdIndex, setCmdIndex] = useState(0);
   const [cmdDismissed, setCmdDismissed] = useState(false);
-  const [histIdx, setHistIdx] = useState(-1);
+  const [searching, setSearching] = useState(false);
   const composer = useRef<CodeTextareaHandle>(null);
   const [attachments, setAttachments] = useState<Pending[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -154,10 +155,11 @@ export function ChatView({ chatId }: { chatId: string }) {
   };
   const isFileDrag = (e: DragEvent) => e.dataTransfer.types.includes('Files');
 
-  // `!` runs in the chat's own shell. Up/Down walk earlier commands while the composer is empty or holds a one-line `!`.
+  // `!` runs in the chat's own shell. Up/Down on an empty box walk earlier messages and `!` commands of this chat; Ctrl+R searches all chats.
   const bang = text.startsWith('!');
   const shellRunning = [...state.entries].reverse().find((e): e is Extract<Entry, { k: 'shell' }> => e.k === 'shell' && !e.done);
-  const bangHistory = [...new Set(state.entries.filter((e): e is Extract<Entry, { k: 'shell' }> => e.k === 'shell').map(e => e.cmd).reverse())];
+  const history = chatHistory(state.entries, chatId);
+  const hist = usePromptHistory(history);
 
   // The command list exists once the Claude process has started; refetch after init in case it was empty before.
   const initDone = state.entries.length > 0 || state.status !== 'starting';
@@ -203,11 +205,8 @@ export function ChatView({ chatId }: { chatId: string }) {
     }
     if (e.altKey && !e.ctrlKey && e.code === 'KeyV') { e.preventDefault(); pasteImage(); return; }
     if (e.key === 'Escape' && shellRunning) { e.preventDefault(); api.shellInterrupt(chatId).catch(() => {}); return; }
-    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && bangHistory.length && (text === '' || (bang && !text.includes('\n')))) {
-      const next = e.key === 'ArrowUp' ? Math.min(histIdx + 1, bangHistory.length - 1) : Math.max(histIdx - 1, -1);
-      e.preventDefault(); setHistIdx(next); setText(next < 0 ? '' : '!' + bangHistory[next]);
-      return;
-    }
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.code === 'KeyR') { e.preventDefault(); setSearching(true); return; }
+    if (hist.onKey(e, text, setText)) return;
     // Inside a ``` block Enter is a new line; Ctrl+Enter sends from there.
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && (e.ctrlKey || e.metaKey || e.currentTarget.dataset.code !== 'true')) { e.preventDefault(); send(); }
   };
@@ -242,14 +241,14 @@ export function ChatView({ chatId }: { chatId: string }) {
     e?.preventDefault();
     const t = text.trim();
     if (t.startsWith('!')) { // attachments stay put for the next message to Claude
-      setText(''); setHistIdx(-1);
+      setText(''); hist.reset();
       const cmd = t.slice(1).trim(); if (!cmd) return;
       api.shell(chatId, cmd).catch(err => dispatch({ type: 'sys', text: err.message, err: true }));
       return;
     }
     if (!t && !attachments.length) return;
     const sent = attachments;
-    setText(''); setHistIdx(-1); setAttachments([]);
+    setText(''); hist.reset(); setAttachments([]); recordPrompt(chatId, t);
     api.send(chatId, t, undefined, toSend(sent))
       .catch(err => { dispatch({ type: 'sys', text: err.message, err: true }); setAttachments(a => [...sent, ...a]); });
   };
@@ -329,11 +328,12 @@ export function ChatView({ chatId }: { chatId: string }) {
       <form className="composer" onSubmit={send}>
         {atOpen && !menuOpen && <FileMenu matches={atItems} index={Math.min(atIndex, atItems.length - 1)} onPick={pickFile} onHover={setAtIndex} />}
         {menuOpen && <CommandMenu matches={matches} index={Math.min(cmdIndex, matches.length - 1)} onPick={pickCommand} onHover={setCmdIndex} />}
+        {searching && <PromptSearch chatId={chatId} recent={history} onPick={p => { setText(t => t.trim() ? `${t}\n${p}` : p); setSearching(false); composer.current?.focus(); }} onClose={() => { setSearching(false); composer.current?.focus(); }} />}
         {bang && !menuOpen && <div className="panel menu-pop px-3 py-1.5 text-[11px] text-fg-faint">
           Runs in this chat's shell{s ? ` (${shortPath(s.cwd)})` : ''}. Enter runs, Esc interrupts, Up recalls. The output is yours until you send it to Claude.</div>}
         <div className="composer-box">
           {attachments.length > 0 && <div className="px-3 pt-3"><AttachmentChips items={attachments} onRemove={id => setAttachments(a => a.filter(x => x.id !== id))} /></div>}
-          <CodeTextarea ref={composer} className={`input ${bang ? 'mono' : ''}`} rows={3} value={text} placeholder={state.status === 'ended' ? 'This chat has ended.' : 'Message Claude…'} onChange={v => { setText(v); setCmdIndex(0); setCmdDismissed(false); setAtDismissed(false); setHistIdx(-1); }}
+          <CodeTextarea ref={composer} className={`input ${bang ? 'mono' : ''}`} rows={3} value={text} placeholder={state.status === 'ended' ? 'This chat has ended.' : 'Message Claude…'} onChange={v => { setText(v); setCmdIndex(0); setCmdDismissed(false); setAtDismissed(false); hist.reset(); }}
             onKeyDown={onComposerKey} onPaste={e => {
               const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); attach(files); return; }
               // A pasted CSV or spreadsheet range becomes a markdown table. execCommand keeps Ctrl+Z working to get the raw paste back.
