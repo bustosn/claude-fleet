@@ -5,7 +5,8 @@ import { spawn } from 'node:child_process';
 import { createServer, type IncomingMessage } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { deleteSession, renameSession } from '@anthropic-ai/claude-agent-sdk';
-import { CASE_JOINS, loadConfig, root } from './config.js';
+import { CASE_JOINS, ConfigError, loadConfig, root } from './config.js';
+import { buildInfo, patchSettings, settingsOf } from './settings.js';
 import { Collector } from './collector.js';
 import { ChatManager } from './chat.js';
 import { AwsCreds } from './aws.js';
@@ -91,6 +92,13 @@ const UUID = /^[0-9a-f-]{36}$/i;
 
 app.get('/api/snapshot', (_req, res) => res.json(collector.snapshot));
 app.get('/api/config', (_req, res) => res.json({ roles: config.roles, dispatch: config.dispatch, reposRoot: config.reposRoot, port: config.port }));
+// Settings screen: the editable slice of fleet.config.json (validated, written atomically), and the build the server is serving.
+const startedAt = Date.now();
+app.get('/api/settings', (_req, res) => res.json(settingsOf(config)));
+app.patch('/api/settings', (req, res) => {
+  try { res.json(patchSettings(config, req.body)); } catch (err) { res.status(err instanceof ConfigError ? 400 : 500).json({ error: err instanceof Error ? err.message : String(err) }); }
+});
+app.get('/api/build', (_req, res) => res.set('Cache-Control', 'no-store').json(buildInfo(startedAt)));
 app.get('/api/events', (req, res) => {
   const s = sse(res);
   s.send(collector.snapshot);

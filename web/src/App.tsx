@@ -10,6 +10,7 @@ import { StatusStrip } from './components/StatusStrip';
 import { CommandPalette } from './components/CommandPalette';
 import { Toast } from './components/ui';
 import { Notifier } from './components/Notifier';
+import { AppServices } from './components/AppServices';
 import { modKey, MOD } from './lib/platform';
 import { ChevronRight } from 'lucide-react';
 
@@ -60,6 +61,7 @@ export function App() {
       <CommandPalette />
       <Toast />
       <Notifier />
+      <AppServices />
     </div>
   );
 }

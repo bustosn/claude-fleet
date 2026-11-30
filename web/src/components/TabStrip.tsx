@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
-import { BarChart3, Bot, Code2, Database, FolderGit2, PictureInPicture2, GitBranch, KanbanSquare, KeyRound, ListPlus, MessageSquare, Plus, ShieldCheck, Terminal, Users, X } from 'lucide-react';
+import { BarChart3, Bot, Code2, Database, FolderGit2, PictureInPicture2, GitBranch, KanbanSquare, KeyRound, ListPlus, MessageSquare, Plus, Settings, ShieldCheck, Terminal, Users, X } from 'lucide-react';
 import { dialogueDot } from '../views/DialogueView';
 import type { Snapshot } from '../lib/api';
 import { shortPath } from '../lib/format';
@@ -88,6 +88,7 @@ export function iconFor(v: View, state?: string) {
   if (v.kind === 'qa') return ShieldCheck;
   if (v.kind === 'ide') return Code2;
   if (v.kind === 'usage') return BarChart3;
+  if (v.kind === 'settings') return Settings;
   if (v.kind === 'session') return state ? Terminal : Bot;
   if (v.kind === 'terminal') return Terminal;
   if (v.kind === 'dialogue' || v.kind === 'new-dialogue') return Users;
@@ -106,6 +107,7 @@ export function tabLabel(v: View, snap: Snapshot | null): { text: string; hint: 
     case 'sql': return { text: 'SQL', hint: 'SQL over the Teleport tunnels: dev read-write, prod read-only' };
     case 'ide': return { text: `${shortPath(v.root).split('/').pop() || v.root} · code`, hint: `Files in ${v.root}` };
     case 'usage': return { text: 'Usage', hint: 'Your Claude usage' };
+    case 'settings': return { text: 'Settings', hint: 'Settings' };
     case 'new-chat': return { text: 'New chat', hint: v.cwd ? `New chat in ${shortPath(v.cwd)}` : 'New chat' };
     case 'resume': return { text: v.title, hint: `Opening ${v.title}` };
     case 'chat': {

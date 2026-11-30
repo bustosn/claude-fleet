@@ -32,6 +32,9 @@
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
+/* Settings > Appearance: text size zooms the whole app (height stays the window's); compact tightens list rows. */
+#root { zoom: var(--ui-scale, 1); }
+:root[data-density="compact"] { --row: 25px; }
 
 @theme inline {
   --color-bg: var(--bg); --color-surface: var(--surface); --color-raised: var(--raised); --color-hover: var(--hover); --color-selected: var(--selected);
