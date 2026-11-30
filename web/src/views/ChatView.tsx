@@ -12,6 +12,7 @@ import { AttachmentChips, MAX_ATTACHMENT, clipboardImages, fmtBytes, readAttachm
 import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../shared/types';
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
 import { MsgMeta } from './chat/MsgMeta';
+import { FindBar, useFind } from './chat/find';
 import { FocusLine, focusItems } from './chat/focus';
 import { useChatKeys } from './chat/keys';
 import { VIEW_MODES, cycleViewMode, useViewMode } from './chat/viewMode';
@@ -131,7 +132,8 @@ export function ChatView({ chatId }: { chatId: string }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const viewMode = useViewMode();
-  useChatKeys(rootRef, e => { if (modKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') { cycleViewMode(); return true; } return false; });
+  const find = useFind(log, state.entries, viewMode);
+  useChatKeys(rootRef, e => { if (find.onKey(e)) return true; if (modKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') { cycleViewMode(); return true; } return false; });
   const stick = useRef(true);
   const [text, setText] = useState('');
   const [forward, setForward] = useState(false);
@@ -322,6 +324,7 @@ export function ChatView({ chatId }: { chatId: string }) {
       {s?.dialogueId && <div className="flex items-center gap-2 border-b border-line bg-accent-soft px-4 py-1.5 text-[11px] text-fg-muted">This chat is a participant in a dialogue; Fleet is delivering its turns. Anything you type here goes to it as well.
         <button className="btn sm ghost ml-auto" onClick={() => actions.go({ kind: 'dialogue', id: s.dialogueId! })}>Open the dialogue</button></div>}
 
+      {find.open && <FindBar find={find} onClose={() => { find.close(); composer.current?.focus(); }} />}
       <div ref={log} className="chat-log min-h-0 flex-1 overflow-y-auto" onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }} onClick={openFileLink}>
         <div className="chat-col">
         {state.entries.length === 0 && <div className="msg sys">Say what you need. Replies stream in here, and tool calls show as they run.</div>}

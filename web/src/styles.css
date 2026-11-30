@@ -245,6 +245,10 @@ dialog label { display: grid; gap: 4px; margin-bottom: 10px; font-size: 12px; co
 .msg:hover > .msg-meta, .msg-meta:focus-within { display: flex; }
 .msg-meta button { display: grid; place-items: center; color: var(--fg-muted); } .msg-meta button:hover { color: var(--fg); }
 .msg.user.dialogue > .msg-meta { top: 2px; }
+/* Find in chat. */
+.find-bar { display: flex; align-items: center; gap: 6px; padding: 6px 18px; border-bottom: 1px solid var(--line); background: var(--surface); }
+::highlight(find-match) { background-color: rgba(240, 184, 74, 0.4); color: inherit; }
+::highlight(find-current) { background-color: #f0b84a; color: #1a1300; }
 /* Tool calls: quiet, one line each, with a rule down the left edge. */
 .msg.tool { border: 0; border-left: 2px solid var(--line-strong); border-radius: 4px 10px 10px 4px; background: color-mix(in srgb, var(--raised) 45%, transparent); padding: 6px 12px; font-size: 12px; line-height: 1.5; color: var(--fg-muted); margin-left: 22px; }
 .msg.tool.group { padding: 0; }
