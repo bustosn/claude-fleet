@@ -1,10 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
-import { History, Undo2 } from 'lucide-react';
+import { History, Pencil, Undo2 } from 'lucide-react';
 import { api, type RewindPreview } from '../../lib/api';
 import { actions } from '../../lib/store';
 
 /** A prompt you sent that the chat can go back to. */
 export interface Prompt { uuid: string; text: string }
+
+/** Edit your last message: the conversation goes back to before it (files stay) and its text returns to the composer.
+ *  Anything can ask for it, e.g. Up on an empty composer: `editLast(chatId)`, or dispatch `new CustomEvent('fleet:edit-last', { detail: { chatId } })` on window. */
+export const EDIT_LAST = 'fleet:edit-last';
+export const editLast = (chatId: string) => window.dispatchEvent(new CustomEvent(EDIT_LAST, { detail: { chatId } }));
+const rewindTo = (chatId: string, p: Prompt) => api.rewindConversation(chatId, p.uuid, false, p.text).catch(e => actions.toast(e.message, 'error'));
+
+/** Answers `editLast` for the chat on screen. */
+export function useEditLast(chatId: string, prompts: Prompt[], idle: boolean) {
+  const last = prompts[prompts.length - 1];
+  useEffect(() => {
+    const on = (e: Event) => {
+      if ((e as CustomEvent<{ chatId?: string }>).detail?.chatId !== chatId) return;
+      if (!last) actions.toast('No message to edit yet', 'error');
+      else if (!idle) actions.toast('Wait for the turn to finish, or stop it, to edit your message', 'error');
+      else rewindTo(chatId, last);
+    };
+    window.addEventListener(EDIT_LAST, on);
+    return () => window.removeEventListener(EDIT_LAST, on);
+  }, [chatId, last?.uuid, idle]); // eslint-disable-line react-hooks/exhaustive-deps
+}
 
 /** Desktop's Rewind: put files back, take the conversation back to just before the message (its text returns to the composer), or both.
  *  Files are previewed with a dry run first. A conversation rewind reloads the view through the chat's `rewound` event. */
@@ -80,11 +101,12 @@ export function RewindPicker({ chatId, prompts, onClose }: { chatId: string; pro
   );
 }
 
-/** The actions under one of your messages: rewind (files, conversation, or both). Only while the chat is idle. */
-export function MessageActions({ chatId, prompt, idle }: { chatId: string; prompt: Prompt; idle: boolean }) {
+/** The actions under one of your messages: rewind (files, conversation, or both), and edit on the last one. Only while the chat is idle. */
+export function MessageActions({ chatId, prompt, idle, last }: { chatId: string; prompt: Prompt; idle: boolean; last: boolean }) {
   const [rewinding, setRewinding] = useState(false);
   return (
     <span className="msg-actions">
+      {last && <button className="rewind-btn" disabled={!idle} onClick={() => rewindTo(chatId, prompt)} title="Edit this message: the conversation goes back to before it and the text returns to the message box"><Pencil size={12} aria-hidden="true" /> Edit</button>}
       <button className="rewind-btn" disabled={!idle} onClick={() => setRewinding(true)} title="Restore files, the conversation, or both to before this message"><Undo2 size={12} aria-hidden="true" /> Rewind</button>
       {rewinding && <RewindDialog chatId={chatId} prompt={prompt} onClose={() => setRewinding(false)} />}
     </span>

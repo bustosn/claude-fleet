@@ -12,7 +12,7 @@ import { AttachmentChips, MAX_ATTACHMENT, clipboardImages, fmtBytes, readAttachm
 import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../shared/types';
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
 import { ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
-import { MessageActions, RewindPicker, type Prompt } from './chat/Rewind';
+import { MessageActions, RewindPicker, useEditLast, type Prompt } from './chat/Rewind';
 
 type Entry =
   | { k: 'user'; id: number; text: string; origin: MessageOrigin; attachments?: string[]; uuid?: string }
@@ -246,6 +246,7 @@ function ChatPane({ chatId, draft, onRewound }: { chatId: string; draft: string;
   useEffect(() => { if (stick.current && log.current) log.current.scrollTop = log.current.scrollHeight; }, [state.entries, state.activity]);
 
   const prompts: Prompt[] = state.entries.flatMap(e => e.k === 'user' && e.uuid && !e.origin ? [{ uuid: e.uuid, text: e.text }] : []);
+  useEditLast(chatId, prompts, state.status === 'idle');
   const title = snap?.conversations.find(c => c.sessionId === state.summary?.sessionId)?.title || state.summary?.title || 'Chat';
   const s = state.summary;
 
@@ -329,7 +330,7 @@ function ChatPane({ chatId, draft, onRewound }: { chatId: string; draft: string;
       <div ref={log} className="chat-log min-h-0 flex-1 overflow-y-auto" onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }} onClick={openFileLink}>
         <div className="chat-col">
         {state.entries.length === 0 && <div className="msg sys">Say what you need. Replies stream in here, and tool calls show as they run.</div>}
-        {groupTools(state.entries).map(e => e.k === 'group' ? <ToolGroup key={e.id} tools={e.tools} chatId={chatId} /> : <EntryView key={e.id} e={e} chatId={chatId} isFile={isFile} idle={state.status === 'idle'} />)}
+        {groupTools(state.entries).map(e => e.k === 'group' ? <ToolGroup key={e.id} tools={e.tools} chatId={chatId} /> : <EntryView key={e.id} e={e} chatId={chatId} isFile={isFile} idle={state.status === 'idle'} last={e.k === 'user' && !!e.uuid && e.uuid === prompts[prompts.length - 1]?.uuid} />)}
         {state.activity && <ActivityRow activity={state.activity} />}
         </div>
       </div>
@@ -706,7 +707,7 @@ function ShellRow({ e, chatId }: { e: Extract<Entry, { k: 'shell' }>; chatId: st
   );
 }
 
-function EntryView({ e, chatId, isFile, idle = false }: { e: Entry; chatId: string; isFile?: (path: string) => boolean; idle?: boolean }) {
+function EntryView({ e, chatId, isFile, idle = false, last = false }: { e: Entry; chatId: string; isFile?: (path: string) => boolean; idle?: boolean; last?: boolean }) {
   switch (e.k) {
     case 'user': {
       const o = e.origin;
@@ -714,7 +715,7 @@ function EntryView({ e, chatId, isFile, idle = false }: { e: Entry; chatId: stri
       const tableHtml = userTables(e.text);
       return <div className={`msg user ${o ? o.kind : ''}`}>{o && <span className="origin">{label} {o.fromTitle || o.fromChatId}{o.askId ? ` (ask ${o.askId})` : ''}</span>}{tableHtml ? <span dangerouslySetInnerHTML={{ __html: tableHtml }} /> : e.text}
         {e.attachments?.length ? <span className={`flex flex-wrap gap-1 ${e.text ? 'mt-1.5' : ''}`}>{e.attachments.map((n, i) => <span key={i} className="inline-flex items-center gap-1 rounded bg-surface/60 px-1.5 text-[11px] text-fg-muted"><Paperclip size={10} aria-hidden="true" />{n}</span>)}</span> : null}
-        {e.uuid && !o && <MessageActions chatId={chatId} prompt={{ uuid: e.uuid, text: e.text }} idle={idle} />}</div>;
+        {e.uuid && !o && <MessageActions chatId={chatId} prompt={{ uuid: e.uuid, text: e.text }} idle={idle} last={last} />}</div>;
     }
     case 'thinking': return (
       <details className="msg thinking"><summary><Brain size={12} aria-hidden="true" /> Thinking</summary><div className="thinking-text">{e.text}</div></details>
