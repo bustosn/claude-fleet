@@ -14,6 +14,7 @@ import { MOD } from './lib/platform';
 import { registerAppShortcuts } from './lib/appShortcuts';
 import { ShortcutsOverlay } from './components/ShortcutsOverlay';
 import { startUnreadTracker } from './lib/unread';
+import { DialogHost } from './components/Dialog';
 import { TabSwitcher } from './components/TabSwitcher';
 import { ChevronRight } from 'lucide-react';
 
@@ -40,6 +41,7 @@ export function App() {
       <div className="grid min-h-0"><Main /></div>
       <CommandPalette />
       <ShortcutsOverlay />
+      <DialogHost />
       <Toast />
     </div>
   );
@@ -58,6 +60,7 @@ export function App() {
       <CommandPalette />
       <ShortcutsOverlay />
       <TabSwitcher />
+      <DialogHost />
       <Toast />
       <Notifier />
     </div>

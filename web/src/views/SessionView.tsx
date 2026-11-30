@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../lib/api';
 import { age } from '../lib/format';
 import { actions, useStore } from '../lib/store';
+import { promptDialog } from '../components/Dialog';
 import { Status, Empty, WorktreePicker } from '../components/ui';
 
 /** A terminal or background session the dashboard did not start: what it is doing and how to pick it up. */
@@ -16,7 +17,7 @@ export function SessionView({ id }: { id: string }) {
   const cmd = s.kind === 'background' ? `claude attach ${s.bgId}` : `claude --resume ${s.sessionId}`;
 
   const rename = async () => {
-    const next = window.prompt('Rename conversation', s.title || s.name);
+    const next = await promptDialog({ title: 'Rename conversation', value: s.title || s.name, confirmLabel: 'Rename' });
     if (!next?.trim() || !s.sessionId) return;
     try { await api.rename(s.sessionId, next.trim()); actions.toast('Renamed'); } catch (e: any) { actions.toast(e.message, 'error'); }
   };

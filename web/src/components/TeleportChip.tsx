@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { confirmDialog } from './Dialog';
 import { Cable, Play, RotateCw, Settings, Square, Stethoscope } from 'lucide-react';
 import { api, type TeleportStatus, type TeleportTunnel } from '../lib/api';
 import { timeLeft } from '../lib/format';
@@ -38,8 +39,8 @@ export function TeleportChip() {
     try { await fn(); } catch (e) { setErr((e as Error).message); }
     finally { setBusy(null); api.teleportStatus(true).then(setSt).catch(() => {}); }
   };
-  const start = (t: TeleportTunnel) => {
-    if (t.prod && !t.runningDb && !confirm(`Open a tunnel to ${t.alias} (prod) on port ${t.port}?`)) return;
+  const start = async (t: TeleportTunnel) => {
+    if (t.prod && !t.runningDb && !await confirmDialog({ title: `Open a tunnel to ${t.alias} (prod) on port ${t.port}?`, confirmLabel: 'Open tunnel' })) return;
     act(t.alias, () => api.tunnelStart(t.alias));
   };
 

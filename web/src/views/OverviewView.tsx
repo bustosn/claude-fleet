@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { confirmDialog } from '../components/Dialog';
 import { ListPlus } from 'lucide-react';
 import { api, type Session, type TaskSummary } from '../lib/api';
 import { age, shortPath } from '../lib/format';
@@ -75,7 +76,7 @@ function TaskCard({ t }: { t: TaskSummary }) {
   };
   const canOpen = live || !!chat?.sessionId;
   const sendBack = () => run(async () => { await api.sendBackTask(t.id, reply); setReply(''); setReplying(false); }, 'Sent back');
-  const remove = () => { if (t.status === 'done' || confirm(`Remove "${t.title}"?${live ? ' Its chat will end.' : ''}`)) run(() => api.removeTask(t.id)); };
+  const remove = async () => { if (t.status === 'done' || await confirmDialog({ title: `Remove "${t.title}"?`, message: live ? 'Its chat will end.' : undefined, confirmLabel: 'Remove', danger: true })) run(() => api.removeTask(t.id)); };
 
   const badge = { queued: null, working: null, review: 'Ready for review', blocked: 'Blocked', failed: 'Failed', done: null }[t.status];
   const when = t.status === 'done' ? t.finishedAt : t.status === 'queued' ? t.createdAt : t.updatedAt;
