@@ -151,6 +151,7 @@ export class Chat extends EventEmitter {
   private models: import('@anthropic-ai/claude-agent-sdk').ModelInfo[] = [];
   private shell: ShellRunner | null = null;
   effort: string | null = null;
+  suggestions: string[] = [];
   /** Ids given to the messages sent in this process, so files can be rewound to before one. */
   private userUuids = new Set<string>();
 
@@ -168,7 +169,7 @@ export class Chat extends EventEmitter {
     return { id: this.id, sessionId: this.sessionId, resumeId: this.resumeId, forked: this.fork, cwd: this.cwd, model: this.model, title: this.title,
       repo: wt?.repo || null, branch: wt?.branch || null, worktree: wt?.path || null, locatedBy: wt?.by || null,
       permissionMode: this.permissionMode, effort: this.effort, status: this.status, startedAt: this.startedAt, pending: [...this.pending.values()].map(p => p.view), error: this.error,
-      asksIn: this.asksIn.map(a => ({ id: a.id, from: a.fromChatId })), asksOut: this.asksOut.map(a => ({ id: a.id, to: a.toChatId })), dialogueId: this.dialogueId, taskId: this.taskId, background: this.background,
+      asksIn: this.asksIn.map(a => ({ id: a.id, from: a.fromChatId })), asksOut: this.asksOut.map(a => ({ id: a.id, to: a.toChatId })), dialogueId: this.dialogueId, taskId: this.taskId, background: this.background, suggestions: this.suggestions,
       tokens: this.total ? { total: this.total, context: this.context, contextWindow: this.contextWindow } : null };
   }
 
@@ -203,6 +204,7 @@ export class Chat extends EventEmitter {
   send(text: string, origin?: MessageOrigin, attachments: Attachment[] = []) {
     if (this.status === 'ended') throw new Error('chat ended');
     this.wake();
+    this.suggestions = [];
     if (!this.firstText && !origin) this.firstText = text;
     const { images, files } = this.placeAttachments(attachments);
     let body = text;
@@ -384,7 +386,7 @@ export class Chat extends EventEmitter {
     const opts: any = {
       cwd: this.cwd, model: this.model, permissionMode: this.permissionMode, allowDangerouslySkipPermissions: true, // lets the header's Bypass entry switch a live chat; QA reviewers are overridden below
       additionalDirectories: this.mgr.attachDir ? [this.mgr.attachDir] : [],
-      includePartialMessages: true, env: { ...process.env, CLAUDE_CODE_ARTIFACT: '1' }, abortController: this.abort, enableFileCheckpointing: true, agentProgressSummaries: true,
+      promptSuggestions: this.mgr.config.suggestions.enabled, includePartialMessages: true, env: { ...process.env, CLAUDE_CODE_ARTIFACT: '1' }, abortController: this.abort, enableFileCheckpointing: true, agentProgressSummaries: true,
       thinking: { type: 'adaptive', display: 'summarized' },
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       mcpServers: { fleet: this.fleetMcp = createFleetServer(this.mgr, this) },
@@ -405,7 +407,7 @@ export class Chat extends EventEmitter {
       const allowed = [...QA_BUILTIN_TOOLS, ...qaToolNames(this.qa.role)];
       Object.assign(opts, {
         tools: [...QA_BUILTIN_TOOLS], allowedTools: allowed, disallowedTools: ['Bash', 'PowerShell', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Agent', 'Task'],
-        permissionMode: 'dontAsk', allowDangerouslySkipPermissions: false, settingSources: [], strictMcpConfig: true, enableFileCheckpointing: false,
+        permissionMode: 'dontAsk', allowDangerouslySkipPermissions: false, promptSuggestions: false, settingSources: [], strictMcpConfig: true, enableFileCheckpointing: false,
         additionalDirectories: this.qa.dirs, env: { ...process.env },
         canUseTool: async (toolName: string, input: Record<string, unknown>) => allowed.includes(toolName) ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: `${toolName} is not available to QA reviewers; use Read, Grep, Glob and the fleet tools.` },
       });
@@ -541,6 +543,12 @@ export class Chat extends EventEmitter {
           // Fallback for asks the target answered in prose instead of via fleet_reply: only when the turn clearly belonged to that ask.
           for (const a of [...this.asksIn]) if (a.unambiguous && this.turnText.trim()) a.resolve(this.turnText.trim());
           this.setStatus(this.pending.size ? 'needs-you' : 'idle');
+          break;
+        }
+        // Arrives after `result`, at most one per turn. A message sent in the meantime makes it stale.
+        case 'prompt_suggestion': {
+          const text = typeof msg.suggestion === 'string' ? msg.suggestion.trim() : '';
+          if (text && this.status !== 'running') { this.suggestions = [text.slice(0, 400)]; this.mgr.emit('change'); }
           break;
         }
         default:

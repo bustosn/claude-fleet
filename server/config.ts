@@ -28,6 +28,8 @@ export interface FleetConfig {
   conversations: { archiveAfterDays: number };
   /** Start chats with the CLI's --chrome, so they can drive the person's Chrome through the Claude in Chrome extension. Never applies to QA reviewers. */
   claudeInChrome: boolean;
+  /** After each turn Claude predicts the person's next message (the SDK's prompt suggestions) and the chat offers it as a chip. */
+  suggestions: { enabled: boolean };
   jira: JiraConfig;
   sql: SqlConfig;
   qa: QaConfig;
@@ -114,6 +116,7 @@ export function loadConfig(): FleetConfig {
     terminal: { shell: raw.terminal?.shell ? String(raw.terminal.shell) : null },
     conversations: { archiveAfterDays: Number(raw.conversations?.archiveAfterDays ?? 14) || 0 },
     claudeInChrome: raw.claudeInChrome !== false,
+    suggestions: { enabled: raw.suggestions?.enabled !== false },
     jira: {
       baseUrl: String(raw.jira?.baseUrl || '').replace(/\/+$/, ''), email: String(raw.jira?.email || ''),
       // The token can stay out of the file.

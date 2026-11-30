@@ -377,6 +377,7 @@ app.post('/api/chats/:id/mcp-config/remove', guarded(async (c, req) => {
   const apply = entries.some(e => e.name === name) ? { applied: false, note: 'Removed here; the same name is still defined in another scope.' } : await c.mcpApply(name, null).catch(e => ({ applied: false, note: `Removed, but not applied to this chat: ${errText(e)}` }));
   return { entries, apply };
 }));
+app.post('/api/chats/:id/suggestions/dismiss', guarded(async c => { c.suggestions = []; chats.emit('change'); return c.summary(); }));
 app.post('/api/chats/:id/effort', guarded(async (c, req) => { await c.setEffort(req.body?.effort ? String(req.body.effort) : null); return c.summary(); }));
 app.get('/api/chats/:id/context', guarded(c => c.contextUsage()));
 app.post('/api/chats/:id/rewind', guarded((c, req) => c.rewind(String(req.body?.uuid || ''), req.body?.dryRun !== false)));

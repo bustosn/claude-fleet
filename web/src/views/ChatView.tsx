@@ -13,6 +13,8 @@ import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../sh
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
 import { ModeMenu } from '../components/ModePicker';
 import { McpManager } from '../components/McpManager';
+import { SuggestionChips } from '../components/SuggestionChips';
+import { useComposerInsert } from '../lib/composerInsert';
 import { ALL_MODES, ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, RewindButton, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
 
 type Entry =
@@ -145,6 +147,8 @@ export function ChatView({ chatId }: { chatId: string }) {
     const read = await Promise.all(files.filter(f => f.size <= MAX_ATTACHMENT).map(readAttachment));
     if (read.length) setAttachments(a => [...a, ...read]);
   };
+  // Text and files other parts of Fleet hand to this chat's message box (suggestion chips, the terminal pane's selection, screenshots).
+  useComposerInsert(chatId, d => { if (d.text) { setText(t => t && !t.endsWith('\n') ? `${t}\n${d.text}` : (t || '') + d.text); composer.current?.focus(); } if (d.files?.length) attach(d.files); });
   // Alt+V (Option+V on a Mac), as in Claude Code. The browser asks once for clipboard access; Ctrl+V / Cmd+V needs no permission and works too.
   const pasteImage = async () => {
     try {
@@ -326,6 +330,7 @@ export function ChatView({ chatId }: { chatId: string }) {
       {s && s.background.length > 0 && <BackgroundBar tasks={s.background} chatId={chatId} />}
       {state.todos.length > 0 && <TodoPanel todos={state.todos} />}
       <TokenStrip t={state.tokens} running={state.status === 'running'} chatId={chatId} ready={initDone && state.status !== 'ended'} />
+      {s && <SuggestionChips chat={s} />}
       <form className="composer" onSubmit={send}>
         {atOpen && !menuOpen && <FileMenu matches={atItems} index={Math.min(atIndex, atItems.length - 1)} onPick={pickFile} onHover={setAtIndex} />}
         {menuOpen && <CommandMenu matches={matches} index={Math.min(cmdIndex, matches.length - 1)} onPick={pickCommand} onHover={setCmdIndex} />}

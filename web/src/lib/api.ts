@@ -46,6 +46,7 @@ export const api = {
   setModel: (id: string, model: string) => post<ChatSummary>(`/api/chats/${id}/model`, { model }),
   mcp: (id: string) => j<McpServerView[]>(`/api/chats/${id}/mcp`),
   mcpAction: (id: string, name: string, action: 'reconnect' | 'enable' | 'disable') => post<McpServerView[]>(`/api/chats/${id}/mcp/${encodeURIComponent(name)}/${action}`),
+  dismissSuggestions: (id: string) => post<ChatSummary>(`/api/chats/${id}/suggestions/dismiss`),
   mcpConfig: (id: string) => j<McpConfigEntry[]>(`/api/chats/${id}/mcp-config`),
   mcpSave: (id: string, body: { scope: McpScope; name: string; config: McpServerConfig; from?: { scope: McpScope; name: string } }) => j<{ entries: McpConfigEntry[]; apply: McpApplyResult }>(`/api/chats/${id}/mcp-config`, { method: 'PUT', body: JSON.stringify(body) }),
   mcpRemove: (id: string, scope: McpScope, name: string) => post<{ entries: McpConfigEntry[]; apply: McpApplyResult }>(`/api/chats/${id}/mcp-config/remove`, { scope, name }),

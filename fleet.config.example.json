@@ -12,6 +12,7 @@
     "archiveAfterDays": 14
   },
   "claudeInChrome": true,
+  "suggestions": { "enabled": true },
   "dispatch": {
     "permissionMode": "auto",
     "defaultModel": "fable",

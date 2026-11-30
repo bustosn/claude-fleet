@@ -95,6 +95,8 @@ export interface ChatSummary {
   asksIn: { id: string; from: string }[]; asksOut: { id: string; to: string }[];
   /** What is still running in the background right now, whether or not a turn is in progress. */
   background: BackgroundTask[];
+  /** Follow-ups Claude predicts for the person's next message, offered after a turn; cleared when the next message is sent or they are dismissed. */
+  suggestions: string[];
   /** Set while a dialogue orchestrates this chat: its turns arrive from Fleet, not from the person typing. */
   dialogueId: string | null;
   /** Set when the chat is the worker on a board task. */
