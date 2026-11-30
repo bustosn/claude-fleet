@@ -1,7 +1,7 @@
 // Fleet's desktop window. The server keeps running on its own (logon task / launch agent, `npm run ship`, restarts);
 // this app is only a window onto it, so closing or updating the app never ends a chat. If the server is down when the
 // app opens, it starts the logon task and shows a waiting page until the server answers.
-const { app, BrowserWindow, Menu, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, nativeImage, powerMonitor, shell } = require('electron');
 const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -12,11 +12,23 @@ const stateFile = path.join(app.getPath('userData'), 'window.json');
 let win = null;
 
 if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
 // The page checks this to fit its title bar around the window buttons.
 app.userAgentFallback = `${app.userAgentFallback} FleetDesktop/${app.getVersion()}`;
 
-const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { return {}; } };
+const readJson = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } };
+const readState = () => readJson(stateFile);
+
+// What Settings > Desktop app edits. Kept here, not in fleet.config.json, because the shell needs it before the page has loaded.
+const prefsFile = path.join(app.getPath('userData'), 'prefs.json');
+const BOOLS = ['flash', 'badge'];
+const prefs = { flash: true, badge: true, ...readJson(prefsFile) };
+const savePrefs = () => { try { fs.writeFileSync(prefsFile, JSON.stringify(prefs)); } catch {} };
+const prefsInfo = () => {
+  let onBattery = null;
+  try { onBattery = powerMonitor.isOnBatteryPower(); } catch {}
+  return { prefs: { ...prefs }, version: app.getVersion(), platform: process.platform, onBattery, hotkeyError: '' };
+};
 function saveState() {
   if (!win || win.isDestroyed()) return;
   try { fs.writeFileSync(stateFile, JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })); } catch {}
@@ -51,6 +63,7 @@ function createWindow() {
   win.setMenuBarVisibility(false);
   if (s.maximized) win.maximize();
   win.once('ready-to-show', () => win.show());
+  win.on('focus', () => win.flashFrame(false));
   for (const ev of ['resize', 'move', 'close']) win.on(ev, saveState);
 
   // Fleet's own pages stay in the app; every other link opens in the default browser.
@@ -75,6 +88,30 @@ function createWindow() {
 
 ipcMain.on('fleet:titlebar', (_e, color, symbolColor) => {
   if (isWin && win && !win.isDestroyed() && /^#[0-9a-f]{6}$/i.test(color) && /^#[0-9a-f]{6}$/i.test(symbolColor)) win.setTitleBarOverlay({ color, symbolColor });
+});
+
+ipcMain.handle('fleet:prefs:get', () => prefsInfo());
+ipcMain.handle('fleet:prefs:set', (_e, patch) => {
+  for (const [k, v] of Object.entries(patch || {})) if (BOOLS.includes(k) && typeof v === 'boolean') prefs[k] = v;
+  savePrefs();
+  applyAttention();
+  return prefsInfo();
+});
+
+// The page counts what needs you and says so; the shell shows it on the taskbar: a number over the icon (Windows overlay, Mac and Linux badge),
+// and the frame flashing when the count went up while the window is not focused.
+let attention = 0, attentionBadge = null;
+function applyAttention() {
+  const n = prefs.badge ? attention : 0;
+  if (isWin) { if (win && !win.isDestroyed()) win.setOverlayIcon(n && attentionBadge ? attentionBadge : null, n ? `${n} need you` : ''); }
+  else app.setBadgeCount(n);
+}
+ipcMain.on('fleet:attention', (e, count, badge, alert) => {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents) return;
+  attention = Math.max(0, Math.min(999, Math.floor(Number(count)) || 0));
+  attentionBadge = typeof badge === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/=]{1,40000}$/.test(badge) ? nativeImage.createFromDataURL(badge) : null;
+  applyAttention();
+  if (alert && attention && prefs.flash && !win.isFocused()) win.flashFrame(true);
 });
 
 // Windows and Linux: Edit roles only, so copy, paste and undo keep their shortcuts while the default menu's Alt mnemonics (Alt+W, Alt+V, ...)

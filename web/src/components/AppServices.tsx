@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { actions } from '../lib/store';
 import { modKey } from '../lib/platform';
+import { DesktopBridge } from './DesktopBridge';
 
 /** Things the main window does without drawing anything of its own: the Settings shortcut and the pieces below. Mounted once in App. */
 export function AppServices() {
@@ -9,5 +10,5 @@ export function AppServices() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  return null;
+  return <DesktopBridge />;
 }
