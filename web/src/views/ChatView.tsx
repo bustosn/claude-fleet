@@ -11,6 +11,7 @@ import { ForwardDialog } from '../components/SidebarDialogs';
 import { AttachmentChips, MAX_ATTACHMENT, clipboardImages, fmtBytes, readAttachment, toSend, type Pending } from '../components/Attachments';
 import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../shared/types';
 import { useDraft } from './chat/draft';
+import { QueuedChips, useSendQueue } from './chat/queue';
 import { PromptSearch, chatHistory, recordPrompt, usePromptHistory } from './chat/history';
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
 import { ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, RewindButton, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
@@ -138,6 +139,16 @@ export function ChatView({ chatId }: { chatId: string }) {
   const [attachments, setAttachments] = useState<Pending[]>([]);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
+  const sendNow = (t: string, sent: Pending[], keepText = false) => api.send(chatId, t, undefined, toSend(sent))
+    .catch(err => { dispatch({ type: 'sys', text: err.message, err: true }); setAttachments(a => [...sent, ...a]); if (keepText) setText(x => x || t); });
+  // While Claude works, Enter queues the message; it goes out when the turn ends. Stop (button or Esc) puts the queue back in the box.
+  const queue = useSendQueue(chatId, state.summary ? state.status : undefined, (t, a) => sendNow(t, a, true));
+  const pullQueued = (id: number) => { const q = queue.pull(id); if (q) { setText(t => t ? `${q.text}\n${t}` : q.text); setAttachments(a => [...q.attachments, ...a]); composer.current?.focus(); } };
+  const stop = () => {
+    const q = queue.takeAll();
+    if (q.length) { setText(t => [...q.map(x => x.text), t].filter(Boolean).join('\n\n')); setAttachments(a => [...q.flatMap(x => x.attachments), ...a]); }
+    api.interrupt(chatId);
+  };
 
   // Files dropped or pasted wait above the composer and go with the next message.
   const attach = async (files: File[]) => {
@@ -205,6 +216,7 @@ export function ChatView({ chatId }: { chatId: string }) {
     }
     if (e.altKey && !e.ctrlKey && e.code === 'KeyV') { e.preventDefault(); pasteImage(); return; }
     if (e.key === 'Escape' && shellRunning) { e.preventDefault(); api.shellInterrupt(chatId).catch(() => {}); return; }
+    if (e.key === 'Escape' && state.status === 'running' && e.currentTarget.dataset.code !== 'true') { e.preventDefault(); stop(); return; }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.code === 'KeyR') { e.preventDefault(); setSearching(true); return; }
     if (hist.onKey(e, text, setText)) return;
     // Inside a ``` block Enter is a new line; Ctrl+Enter sends from there.
@@ -249,8 +261,7 @@ export function ChatView({ chatId }: { chatId: string }) {
     if (!t && !attachments.length) return;
     const sent = attachments;
     setText(''); hist.reset(); setAttachments([]); recordPrompt(chatId, t);
-    api.send(chatId, t, undefined, toSend(sent))
-      .catch(err => { dispatch({ type: 'sys', text: err.message, err: true }); setAttachments(a => [...sent, ...a]); });
+    if (state.status === 'running') queue.add(t, sent); else sendNow(t, sent);
   };
   // Paths in finished replies are checked once against the chat's folder; only files that exist become links.
   const [, setRefsVersion] = useState(0); // bumped when an answer arrives, to re-render with the new links
@@ -307,7 +318,7 @@ export function ChatView({ chatId }: { chatId: string }) {
         <Status state={state.status} />
         <button className="btn sm ghost" onClick={rename} title="Rename"><Pencil size={13} aria-hidden="true" /> Rename</button>
         <button className="btn sm ghost" onClick={() => setForward(true)} title="Send text to another live chat"><ArrowRight size={13} aria-hidden="true" /> Send to chat</button>
-        <button className="btn sm ghost" disabled={state.status !== 'running'} onClick={() => api.interrupt(chatId)} title="Interrupt the current turn"><Square size={12} aria-hidden="true" /> Stop</button>
+        <button className="btn sm ghost" disabled={state.status !== 'running'} onClick={stop} title="Interrupt the current turn (Esc in the message box)"><Square size={12} aria-hidden="true" /> Stop</button>
         <button className="btn sm ghost" onClick={() => api.endChat(chatId).then(() => actions.toast('Chat ended'))} title="End this chat process"><X size={13} aria-hidden="true" /> End</button>
       </header>
       {s?.forked && <div className="border-b border-warn/40 bg-warn-soft px-4 py-1.5 text-[11px] text-fg-muted">The original session is open in a terminal, so this chat continues a forked copy with its own session id.</div>}
@@ -332,6 +343,7 @@ export function ChatView({ chatId }: { chatId: string }) {
         {bang && !menuOpen && <div className="panel menu-pop px-3 py-1.5 text-[11px] text-fg-faint">
           Runs in this chat's shell{s ? ` (${shortPath(s.cwd)})` : ''}. Enter runs, Esc interrupts, Up recalls. The output is yours until you send it to Claude.</div>}
         <div className="composer-box">
+          <QueuedChips items={queue.items} onPull={pullQueued} />
           {attachments.length > 0 && <div className="px-3 pt-3"><AttachmentChips items={attachments} onRemove={id => setAttachments(a => a.filter(x => x.id !== id))} /></div>}
           <CodeTextarea ref={composer} className={`input ${bang ? 'mono' : ''}`} rows={3} value={text} placeholder={state.status === 'ended' ? 'This chat has ended.' : 'Message Claude…'} onChange={v => { setText(v); setCmdIndex(0); setCmdDismissed(false); setAtDismissed(false); hist.reset(); }}
             onKeyDown={onComposerKey} onPaste={e => {
