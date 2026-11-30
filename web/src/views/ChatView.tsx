@@ -11,14 +11,15 @@ import { ForwardDialog } from '../components/SidebarDialogs';
 import { AttachmentChips, MAX_ATTACHMENT, clipboardImages, fmtBytes, readAttachment, toSend, type Pending } from '../components/Attachments';
 import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../shared/types';
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
+import { MsgMeta } from './chat/MsgMeta';
 import { nearAutoCompact } from './chat/compact';
 import { ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, RewindButton, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
 
 type Entry =
-  | { k: 'user'; id: number; text: string; origin: MessageOrigin; attachments?: string[]; uuid?: string }
+  | { k: 'user'; id: number; text: string; origin: MessageOrigin; attachments?: string[]; uuid?: string; at?: number }
   | { k: 'thinking'; id: number; text: string }
   | ({ k: 'task'; id: number } & TaskEntry)
-  | { k: 'assistant'; id: number; text: string; streaming: boolean }
+  | { k: 'assistant'; id: number; text: string; streaming: boolean; at?: number }
   | { k: 'tool'; id: number; toolId: string; name: string; input: string; description?: string; edit?: EditPreview; result?: { text: string; length: number; isError: boolean } }
   | { k: 'sys'; id: number; text: string; err?: boolean }
   | { k: 'perm'; id: number; permId: string; toolName: string; input: string; suggestions: number; plan?: string; edit?: EditPreview; questions?: AskQuestion[]; answers?: Record<string, string>; always?: boolean; resolved?: 'allow' | 'deny' }
@@ -39,7 +40,7 @@ function apply(state: ChatState, ev: ChatEvent, history: boolean): ChatState {
   let { entries, seq, status, activity, tokens, summary, todos } = state;
   const now = Date.now();
   const thinking = (keepSince = false) => { activity = { kind: 'thinking', since: keepSince && activity ? activity.since : now }; };
-  const push = (e: EntryInput) => { entries = [...entries, { ...e, id: ++seq } as Entry]; };
+  const push = (e: EntryInput) => { entries = [...entries, { ...e, id: ++seq, at: ev.at || undefined } as Entry]; };
   const last = entries[entries.length - 1];
   switch (ev.t) {
     case 'status': status = ev.status; if (status === 'running') { if (!activity) thinking(); } else activity = null; break;
@@ -701,7 +702,7 @@ function EntryView({ e, chatId, isFile, canRewind = false }: { e: Entry; chatId:
       const o = e.origin;
       const label = o?.kind === 'manual' ? 'forwarded from' : o?.kind === 'dialogue' ? 'dialogue · relayed from' : 'from';
       const tableHtml = userTables(e.text);
-      return <div className={`msg user ${o ? o.kind : ''}`}>{o && <span className="origin">{label} {o.fromTitle || o.fromChatId}{o.askId ? ` (ask ${o.askId})` : ''}</span>}{tableHtml ? <span dangerouslySetInnerHTML={{ __html: tableHtml }} /> : e.text}
+      return <div className={`msg user ${o ? o.kind : ''}`}><MsgMeta at={e.at} text={e.text} />{o && <span className="origin">{label} {o.fromTitle || o.fromChatId}{o.askId ? ` (ask ${o.askId})` : ''}</span>}{tableHtml ? <span dangerouslySetInnerHTML={{ __html: tableHtml }} /> : e.text}
         {e.attachments?.length ? <span className={`flex flex-wrap gap-1 ${e.text ? 'mt-1.5' : ''}`}>{e.attachments.map((n, i) => <span key={i} className="inline-flex items-center gap-1 rounded bg-surface/60 px-1.5 text-[11px] text-fg-muted"><Paperclip size={10} aria-hidden="true" />{n}</span>)}</span> : null}
         {e.uuid && !o && <RewindButton chatId={chatId} uuid={e.uuid} disabled={!canRewind} />}</div>;
     }
@@ -709,7 +710,7 @@ function EntryView({ e, chatId, isFile, canRewind = false }: { e: Entry; chatId:
       <details className="msg thinking"><summary><Brain size={12} aria-hidden="true" /> Thinking</summary><div className="thinking-text">{e.text}</div></details>
     );
     case 'task': return <TaskRow t={e} chatId={chatId} />;
-    case 'assistant': return <div className={`msg assistant ${e.streaming ? 'opacity-90' : ''}`} dangerouslySetInnerHTML={{ __html: md(e.text, isFile, p => api.fileRawUrl(chatId, p)) }} />;
+    case 'assistant': return <div className={`msg assistant ${e.streaming ? 'opacity-90' : ''}`}>{!e.streaming && <MsgMeta at={e.at} text={e.text} />}<div className="contents" dangerouslySetInnerHTML={{ __html: md(e.text, isFile, p => api.fileRawUrl(chatId, p)) }} /></div>;
     case 'tool': return <ToolRow e={e} />;
     case 'shell': return <ShellRow e={e} chatId={chatId} />;
     case 'sys': return <div className={`msg sys ${e.err ? 'err' : ''}`}>{e.text}</div>;

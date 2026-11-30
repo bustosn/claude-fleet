@@ -48,7 +48,7 @@ export async function conversationHistory(sessionId: string, keep = 300): Promis
   for (const m of msgs as any[]) {
     if (m.parent_tool_use_id) continue;
     const c = m.message?.content;
-    const at = 0;
+    const at = Date.parse(m.timestamp) || 0; // the transcript stamps every message; the chat view shows it on hover
     if (m.type === 'user') {
       if (typeof c === 'string') { const text = userText(c); if (text) out.push({ t: 'user', text, origin: null, at }); }
       else if (Array.isArray(c)) {
