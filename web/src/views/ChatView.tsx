@@ -6,11 +6,12 @@ import { md, esc, fileRefs, csvToMarkdownTable, userTables } from '../lib/markdo
 import { fmtTokens, shortPath } from '../lib/format';
 import { actions, useStore } from '../lib/store';
 import { Status, WorktreePicker } from '../components/ui';
-import { MOD, modKey } from '../lib/platform';
+import { MOD, isMac, modKey } from '../lib/platform';
 import { ForwardDialog } from '../components/SidebarDialogs';
 import { AttachmentChips, MAX_ATTACHMENT, clipboardImages, fmtBytes, readAttachment, toSend, type Pending } from '../components/Attachments';
 import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../shared/types';
 import { useDraft } from './chat/draft';
+import { chord, openHeaderMenu } from './chat/shortcuts';
 import { QueuedChips, useSendQueue } from './chat/queue';
 import { PromptSearch, chatHistory, recordPrompt, usePromptHistory } from './chat/history';
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
@@ -189,6 +190,7 @@ export function ChatView({ chatId }: { chatId: string }) {
   }, [chatId, atQuery, state.status === 'ended']); // eslint-disable-line react-hooks/exhaustive-deps
   const atOpen = atQuery != null && !atDismissed && atItems.length > 0;
   const pickFile = (p: string) => { setText(t => t.replace(/(^|\s)@[^\s@]*$/, `$1@${p} `)); setAtDismissed(false); setAtItems([]); composer.current?.focus(); };
+  const toggleFast = () => api.setFast(chatId, !state.summary?.fast).then(r => actions.toast(`Fast mode ${r.fast ? 'on' : 'off'}`)).catch(err => actions.toast(`Fast mode: ${err.message}`, 'error'));
   const cycleMode = () => {
     const cur = MODES.findIndex(m => m.value === (state.summary?.permissionMode || 'default'));
     api.setMode(chatId, MODES[(cur + 1) % MODES.length].value).catch(err => dispatch({ type: 'sys', text: `Could not switch mode: ${err.message}`, err: true }));
@@ -202,6 +204,11 @@ export function ChatView({ chatId }: { chatId: string }) {
   const pickCommand = (c: SlashCommandView) => { setText(`/${c.name} `); setCmdDismissed(true); composer.current?.focus(); };
   const onComposerKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); cycleMode(); return; }
+    const ch = modKey(e) ? chord(e) : null;
+    if (ch === 'model') { e.preventDefault(); openHeaderMenu('Model for this chat'); return; }
+    if (ch === 'effort') { e.preventDefault(); openHeaderMenu('Thinking effort for this chat'); return; }
+    if (ch === 'mode') { e.preventDefault(); openHeaderMenu('Permission mode for this chat'); return; }
+    if (ch === 'fast') { e.preventDefault(); toggleFast(); return; }
     if (atOpen && !menuOpen) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setAtIndex(i => (i + 1) % atItems.length); return; }
       if (e.key === 'ArrowUp') { e.preventDefault(); setAtIndex(i => (i - 1 + atItems.length) % atItems.length); return; }
@@ -354,7 +361,7 @@ export function ChatView({ chatId }: { chatId: string }) {
               if (table) { e.preventDefault(); document.execCommand('insertText', false, table + '\n'); }
             }} disabled={state.status === 'ended'} />
           <div className="composer-bar">
-            <span className="truncate"><span className="kbd">Enter</span> send · <span className="kbd">Shift</span>+<span className="kbd">Enter</span> new line · <span className="kbd">/</span> commands · <span className="kbd">@</span> files · <span className="kbd">!</span> shell · <span className="kbd">Shift</span>+<span className="kbd">Tab</span> mode</span>
+            <span className="truncate"><span className="kbd">Enter</span> {state.status === 'running' ? 'queue' : 'send'} · <span className="kbd">Shift</span>+<span className="kbd">Enter</span> new line · <span className="kbd">/</span> commands · <span className="kbd">@</span> files · <span className="kbd">!</span> shell · <span className="kbd">Shift</span>+<span className="kbd">Tab</span> mode · <span className="kbd">{isMac ? '⌘' : 'Ctrl'}</span>+<span className="kbd">Shift</span>+<span className="kbd">M</span>/<span className="kbd">E</span>/<span className="kbd">P</span>/<span className="kbd">F</span> model/effort/permissions/fast · <span className="kbd">Ctrl</span>+<span className="kbd">R</span> history{state.status === 'running' ? <> · <span className="kbd">Esc</span> stop</> : null}</span>
             <button className="send-btn" type="submit" aria-label="Send" title="Send (Enter)" disabled={state.status === 'ended' || (!text.trim() && !attachments.length)}><Send size={15} aria-hidden="true" /></button>
           </div>
         </div>

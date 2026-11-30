@@ -82,7 +82,7 @@ export interface BackgroundTask { taskId: string; kind: string; description: str
 
 export interface ChatSummary {
   id: string; sessionId: string | null; resumeId: string | null; forked: boolean; cwd: string; model: string; title: string;
-  repo: string | null; branch: string | null; worktree: string | null; locatedBy: LocatedBy | null; permissionMode: string; effort: string | null; status: ChatStatus; startedAt: number;
+  repo: string | null; branch: string | null; worktree: string | null; locatedBy: LocatedBy | null; permissionMode: string; effort: string | null; fast?: boolean; status: ChatStatus; startedAt: number;
   pending: PermissionView[]; error: string | null;
   asksIn: { id: string; from: string }[]; asksOut: { id: string; to: string }[];
   /** What is still running in the background right now, whether or not a turn is in progress. */

@@ -149,7 +149,7 @@ export class Chat extends EventEmitter {
   private terminalCommands = new Set<string>();
   private models: import('@anthropic-ai/claude-agent-sdk').ModelInfo[] = [];
   private shell: ShellRunner | null = null;
-  effort: string | null = null;
+  effort: string | null = null; fast = false;
   /** Ids given to the messages sent in this process, so files can be rewound to before one. */
   private userUuids = new Set<string>();
 
@@ -166,7 +166,7 @@ export class Chat extends EventEmitter {
     const wt = this.mgr.locate(this.cwd, this.sessionId || this.resumeId, this.title);
     return { id: this.id, sessionId: this.sessionId, resumeId: this.resumeId, forked: this.fork, cwd: this.cwd, model: this.model, title: this.title,
       repo: wt?.repo || null, branch: wt?.branch || null, worktree: wt?.path || null, locatedBy: wt?.by || null,
-      permissionMode: this.permissionMode, effort: this.effort, status: this.status, startedAt: this.startedAt, pending: [...this.pending.values()].map(p => p.view), error: this.error,
+      permissionMode: this.permissionMode, effort: this.effort, fast: this.fast, status: this.status, startedAt: this.startedAt, pending: [...this.pending.values()].map(p => p.view), error: this.error,
       asksIn: this.asksIn.map(a => ({ id: a.id, from: a.fromChatId })), asksOut: this.asksOut.map(a => ({ id: a.id, to: a.toChatId })), dialogueId: this.dialogueId, taskId: this.taskId, background: this.background,
       tokens: this.total ? { total: this.total, context: this.context, contextWindow: this.contextWindow } : null };
   }
@@ -326,6 +326,13 @@ export class Chat extends EventEmitter {
     if (level !== null && !['low', 'medium', 'high', 'xhigh', 'max'].includes(level)) throw new Error(`unknown effort: ${level}`);
     await this.q.applyFlagSettings({ effortLevel: level as any });
     this.effort = level; this.mgr.emit('change');
+  }
+  /** Fast mode for the following turns (models that support it; the process refuses otherwise). */
+  async setFast(on: boolean) {
+    this.wake();
+    if (this.status === 'ended' || !this.q) throw new Error('chat is not running');
+    await this.q.applyFlagSettings({ fastMode: on });
+    this.fast = on; this.mgr.emit('change');
   }
   /** The window by category, as /context shows it. */
   async contextUsage(): Promise<ContextUsage> {
