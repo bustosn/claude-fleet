@@ -1,7 +1,7 @@
 // Fleet's desktop window. The server keeps running on its own (logon task / launch agent, `npm run ship`, restarts);
 // this app is only a window onto it, so closing or updating the app never ends a chat. If the server is down when the
 // app opens, it starts the logon task and shows a waiting page until the server answers.
-const { app, BrowserWindow, Menu, ipcMain, nativeImage, powerMonitor, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, nativeImage, powerMonitor, powerSaveBlocker, shell } = require('electron');
 const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -21,8 +21,8 @@ const readState = () => readJson(stateFile);
 
 // What Settings > Desktop app edits. Kept here, not in fleet.config.json, because the shell needs it before the page has loaded.
 const prefsFile = path.join(app.getPath('userData'), 'prefs.json');
-const BOOLS = ['flash', 'badge'];
-const prefs = { flash: true, badge: true, ...readJson(prefsFile) };
+const BOOLS = ['flash', 'badge', 'keepAwake', 'keepAwakeBattery'];
+const prefs = { flash: true, badge: true, keepAwake: true, keepAwakeBattery: true, ...readJson(prefsFile) };
 const savePrefs = () => { try { fs.writeFileSync(prefsFile, JSON.stringify(prefs)); } catch {} };
 const prefsInfo = () => {
   let onBattery = null;
@@ -94,7 +94,7 @@ ipcMain.handle('fleet:prefs:get', () => prefsInfo());
 ipcMain.handle('fleet:prefs:set', (_e, patch) => {
   for (const [k, v] of Object.entries(patch || {})) if (BOOLS.includes(k) && typeof v === 'boolean') prefs[k] = v;
   savePrefs();
-  applyAttention();
+  applyAttention(); syncAwake();
   return prefsInfo();
 });
 
@@ -114,10 +114,20 @@ ipcMain.on('fleet:attention', (e, count, badge, alert) => {
   if (alert && attention && prefs.flash && !win.isFocused()) win.flashFrame(true);
 });
 
+// Keep awake: while any chat is running the computer is kept from sleeping (the screen may still turn off), optionally only on mains power.
+let busy = false, blocker = null;
+function syncAwake() {
+  let want = busy && prefs.keepAwake;
+  if (want && !prefs.keepAwakeBattery) { try { want = !powerMonitor.isOnBatteryPower(); } catch {} }
+  if (want && blocker == null) blocker = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!want && blocker != null) { powerSaveBlocker.stop(blocker); blocker = null; }
+}
+ipcMain.on('fleet:busy', (e, on) => { if (win && !win.isDestroyed() && e.sender === win.webContents) { busy = !!on; syncAwake(); } });
+
 // Windows and Linux: Edit roles only, so copy, paste and undo keep their shortcuts while the default menu's Alt mnemonics (Alt+W, Alt+V, ...)
 // no longer reach for a menu bar; the window keeps the bar hidden even when Alt is pressed. A Mac keeps its default menu, which owns Cmd+Q.
 const editMenu = () => isMac || Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] }]));
 
-app.whenReady().then(() => { editMenu(); createWindow(); });
+app.whenReady().then(() => { editMenu(); createWindow(); for (const ev of ['on-battery', 'on-ac']) powerMonitor.on(ev, syncAwake); });
 app.on('window-all-closed', () => app.quit());
 app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });

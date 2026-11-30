@@ -18,12 +18,13 @@ function badgeImage(n: number): string | null {
   } catch { return null; }
 }
 
-/** Reports to the desktop shell (Electron only; renders nothing): how many things need you, for the taskbar badge and flash. */
+/** Reports to the desktop shell (Electron only; renders nothing): how many things need you, for the taskbar badge and flash, and whether a chat is running. */
 export function DesktopBridge() {
   const chats = useStore(s => s.snapshot?.chats);
   const tasks = useStore(s => s.snapshot?.tasks);
   const last = useRef(0);
   const waiting = chats ? countWaiting(chats, tasks) : null;
+  const busy = chats ? chats.some(c => c.status === 'running') : null;
 
   useEffect(() => {
     if (!hasDesktopSettings || waiting == null) return;
@@ -32,5 +33,7 @@ export function DesktopBridge() {
     last.current = waiting;
     desktop!.setAttention(waiting, waiting ? badgeImage(waiting) : null, alert);
   }, [waiting]);
+  // Any chat running keeps the computer awake (the shell decides whether that is allowed).
+  useEffect(() => { if (hasDesktopSettings && busy != null) desktop!.setBusy(busy); }, [busy]);
   return null;
 }
