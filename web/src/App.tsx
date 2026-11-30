@@ -10,7 +10,9 @@ import { StatusStrip } from './components/StatusStrip';
 import { CommandPalette } from './components/CommandPalette';
 import { Toast } from './components/ui';
 import { Notifier } from './components/Notifier';
-import { modKey, MOD } from './lib/platform';
+import { MOD } from './lib/platform';
+import { registerAppShortcuts } from './lib/appShortcuts';
+import { ShortcutsOverlay } from './components/ShortcutsOverlay';
 import { ChevronRight } from 'lucide-react';
 
 export function App() {
@@ -25,16 +27,8 @@ export function App() {
     if (m.t === 'popin' || (m.t === 'go' && !m.to)) { actions.go(m.view); window.focus(); }
   }), []);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // Cmd on a Mac, where Ctrl+K and Ctrl+B are the shell's. A key a terminal already handled (Cmd+K clears it) is left alone.
-      if (e.defaultPrevented || !modKey(e)) return;
-      if (e.key.toLowerCase() === 'k') { e.preventDefault(); actions.setPalette(true); }
-      if (e.key.toLowerCase() === 'b') { e.preventDefault(); actions.toggleSidebar(); }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  // Cmd on a Mac, where Ctrl+K and Ctrl+B are the shell's. See lib/shortcuts.ts.
+  useEffect(registerAppShortcuts, []);
 
   // A popped-out window: the one view under a slim header, no sidebar, tab strip or status strip.
   if (POPOUT) return (
@@ -42,6 +36,7 @@ export function App() {
       <PopoutHeader view={POPOUT} />
       <div className="grid min-h-0"><Main /></div>
       <CommandPalette />
+      <ShortcutsOverlay />
       <Toast />
     </div>
   );
@@ -58,6 +53,7 @@ export function App() {
       </div>
       <StatusStrip />
       <CommandPalette />
+      <ShortcutsOverlay />
       <Toast />
       <Notifier />
     </div>
