@@ -1,7 +1,7 @@
 // Fleet's desktop window. The server keeps running on its own (logon task / launch agent, `npm run ship`, restarts);
 // this app is only a window onto it, so closing or updating the app never ends a chat. If the server is down when the
 // app opens, it starts the logon task and shows a waiting page until the server answers.
-const { app, BrowserWindow, Menu, ipcMain, nativeImage, powerMonitor, powerSaveBlocker, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, powerMonitor, powerSaveBlocker, screen, shell } = require('electron');
 const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,10 +9,10 @@ const path = require('node:path');
 const base = new URL(process.env.FLEET_URL || 'http://127.0.0.1:7777/');
 const isWin = process.platform === 'win32', isMac = process.platform === 'darwin';
 const stateFile = path.join(app.getPath('userData'), 'window.json');
-let win = null, quick = null;
+let win = null, quick = null, tray = null, quitting = false, hotkeyError = '', pendingCommand = null;
 
 if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+app.on('second-instance', () => showMain());
 // The page checks this to fit its title bar around the window buttons.
 app.userAgentFallback = `${app.userAgentFallback} FleetDesktop/${app.getVersion()}`;
 
@@ -21,13 +21,13 @@ const readState = () => readJson(stateFile);
 
 // What Settings > Desktop app edits (and the zoom level, which the shortcuts below change). Kept here, not in fleet.config.json, because the shell needs it before the page has loaded.
 const prefsFile = path.join(app.getPath('userData'), 'prefs.json');
-const BOOLS = ['flash', 'badge', 'keepAwake', 'keepAwakeBattery'];
-const prefs = { flash: true, badge: true, keepAwake: true, keepAwakeBattery: true, zoom: 0, ...readJson(prefsFile) };
+const BOOLS = ['flash', 'badge', 'keepAwake', 'keepAwakeBattery', 'tray', 'closeToTray'];
+const prefs = { flash: true, badge: true, keepAwake: true, keepAwakeBattery: true, tray: true, closeToTray: false, hotkey: 'Ctrl+Alt+Space', zoom: 0, ...readJson(prefsFile) };
 const savePrefs = () => { try { fs.writeFileSync(prefsFile, JSON.stringify(prefs)); } catch {} };
 const prefsInfo = () => {
   let onBattery = null;
   try { onBattery = powerMonitor.isOnBatteryPower(); } catch {}
-  return { prefs: { ...prefs }, version: app.getVersion(), platform: process.platform, onBattery, hotkeyError: '' };
+  return { prefs: { ...prefs }, version: app.getVersion(), platform: process.platform, onBattery, hotkeyError };
 };
 function saveState() {
   if (!win || win.isDestroyed()) return;
@@ -84,6 +84,9 @@ function createWindow() {
   if (s.maximized) win.maximize();
   win.once('ready-to-show', () => win.show());
   win.on('focus', () => win.flashFrame(false));
+  // With the tray icon and "close to tray", closing hides the window; the server and the chats carry on regardless.
+  win.on('close', e => { if (!quitting && prefs.closeToTray && tray) { e.preventDefault(); win.hide(); } });
+  win.on('closed', () => { if (quick && !quick.isDestroyed()) quick.destroy(); });
   for (const ev of ['resize', 'move', 'close']) win.on(ev, saveState);
 
   // Fleet's own pages stay in the app; every other link opens in the default browser.
@@ -116,8 +119,9 @@ ipcMain.on('fleet:titlebar', (_e, color, symbolColor) => {
 ipcMain.handle('fleet:prefs:get', () => prefsInfo());
 ipcMain.handle('fleet:prefs:set', (_e, patch) => {
   for (const [k, v] of Object.entries(patch || {})) if (BOOLS.includes(k) && typeof v === 'boolean') prefs[k] = v;
+  if (typeof patch?.hotkey === 'string' && patch.hotkey.length <= 40 && /^[\w+`=,./;'\[\]\\-]*$/.test(patch.hotkey)) prefs.hotkey = patch.hotkey;
   savePrefs();
-  applyAttention(); syncAwake();
+  applyAttention(); syncAwake(); syncTray(); syncHotkey();
   return prefsInfo();
 });
 
@@ -147,10 +151,87 @@ function syncAwake() {
 }
 ipcMain.on('fleet:busy', (e, on) => { if (win && !win.isDestroyed() && e.sender === win.webContents) { busy = !!on; syncAwake(); } });
 
+// Tray, Quick Entry and the main window coming forward. A command for the page (open a chat, New chat) waits until the page has loaded and asked for it.
+function showMain() {
+  if (!win || win.isDestroyed()) { createWindow(); return; }
+  if (win.isMinimized()) win.restore();
+  win.show(); win.focus();
+}
+function command(cmd) {
+  pendingCommand = cmd;
+  showMain();
+  if (win && !win.isDestroyed() && !win.webContents.isLoading()) flushCommand();
+}
+function flushCommand() { if (pendingCommand && win && !win.isDestroyed()) { win.webContents.send('fleet:command', pendingCommand); pendingCommand = null; } }
+ipcMain.on('fleet:command-ready', e => { if (win && !win.isDestroyed() && e.sender === win.webContents) flushCommand(); });
+
+function syncTray() {
+  if (!prefs.tray) { if (tray) { tray.destroy(); tray = null; } return; }
+  if (tray) return;
+  const img = nativeImage.createFromPath(path.join(__dirname, 'tray.png'));
+  if (img.isEmpty()) return;
+  tray = new Tray(img.resize({ width: isMac ? 18 : 16, height: isMac ? 18 : 16 }));
+  tray.setToolTip('Fleet');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Show Fleet', click: () => showMain() },
+    { label: 'New chat', click: () => command({ type: 'new-chat' }) },
+    { label: 'Quick Entry', click: () => showQuick() },
+    { type: 'separator' },
+    { label: 'Quit Fleet', click: () => { quitting = true; app.quit(); } },
+  ]));
+  tray.on('click', () => showMain());
+}
+
+// Quick Entry: a small frameless window on top of everything, opened by the global shortcut. It is the app's own ?quick page, so it uses the same API;
+// starting a chat there hands the new chat to the main window.
+let quickReady = false;
+function quickWindow() {
+  if (quick && !quick.isDestroyed()) return quick;
+  quickReady = false;
+  quick = new BrowserWindow({
+    width: 640, height: 330, frame: false, alwaysOnTop: true, skipTaskbar: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, show: false,
+    title: 'Fleet Quick Entry', backgroundColor: '#0f1216', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true },
+  });
+  quick.setMenuBarVisibility(false);
+  quick.on('blur', () => { if (quick && !quick.isDestroyed() && quick.isVisible()) quick.hide(); });
+  quick.webContents.setWindowOpenHandler(({ url }) => { if (/^(https?|mailto):/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  quick.webContents.on('will-navigate', e => e.preventDefault());
+  quick.webContents.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && input.key === 'Escape') { e.preventDefault(); quick.hide(); } });
+  quick.webContents.on('did-finish-load', () => { quickReady = true; });
+  quick.webContents.on('did-fail-load', () => { quickReady = false; });
+  quick.loadURL(new URL('?quick', base).href);
+  return quick;
+}
+function showQuick() {
+  const q = quickWindow();
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, [w] = q.getSize();
+  q.setPosition(Math.round(area.x + (area.width - w) / 2), Math.round(area.y + area.height * 0.2));
+  if (!quickReady && !q.webContents.isLoading()) q.loadURL(new URL('?quick', base).href);
+  q.show(); q.focus();
+  q.webContents.send('fleet:quick-show');
+}
+function syncHotkey() {
+  globalShortcut.unregisterAll();
+  hotkeyError = '';
+  if (!prefs.hotkey) return;
+  try {
+    const ok = globalShortcut.register(prefs.hotkey, () => { quick && !quick.isDestroyed() && quick.isVisible() ? quick.hide() : showQuick(); });
+    if (!ok) hotkeyError = `${prefs.hotkey} is already used by another app.`;
+  } catch { hotkeyError = `${prefs.hotkey} is not a valid shortcut.`; }
+}
+ipcMain.on('fleet:quick:hide', e => { if (quick && !quick.isDestroyed() && e.sender === quick.webContents) quick.hide(); });
+ipcMain.on('fleet:quick:done', (e, chatId, title) => {
+  if (!quick || quick.isDestroyed() || e.sender !== quick.webContents || typeof chatId !== 'string' || chatId.length > 80) return;
+  quick.hide();
+  command({ type: 'chat', chatId, title: String(title || '').slice(0, 120) });
+});
+
 // Windows and Linux: Edit roles only, so copy, paste and undo keep their shortcuts while the default menu's Alt mnemonics (Alt+W, Alt+V, ...)
 // no longer reach for a menu bar; the window keeps the bar hidden even when Alt is pressed. A Mac keeps its default menu, which owns Cmd+Q.
 const editMenu = () => isMac || Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] }]));
 
-app.whenReady().then(() => { editMenu(); createWindow(); for (const ev of ['on-battery', 'on-ac']) powerMonitor.on(ev, syncAwake); });
+app.on('before-quit', () => { quitting = true; });
+app.on('will-quit', () => globalShortcut.unregisterAll());
+app.whenReady().then(() => { editMenu(); createWindow(); syncTray(); syncHotkey(); for (const ev of ['on-battery', 'on-ac']) powerMonitor.on(ev, syncAwake); });
 app.on('window-all-closed', () => app.quit());
 app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });

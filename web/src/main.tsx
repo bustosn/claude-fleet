@@ -2,6 +2,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { QuickEntry } from './components/QuickEntry';
 import './styles.css';
 import { applyAppearance } from './lib/prefs';
 
@@ -31,6 +32,6 @@ if (desktop) {
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    {new URLSearchParams(location.search).has('quick') ? <QuickEntry /> : <App />}
   </React.StrictMode>,
 );

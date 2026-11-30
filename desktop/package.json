@@ -17,7 +17,7 @@
     "appId": "com.fleet.desktop",
     "productName": "Fleet",
     "directories": { "output": "dist" },
-    "files": ["main.cjs", "preload.cjs", "offline.html"],
+    "files": ["main.cjs", "preload.cjs", "offline.html", "tray.png"],
     "icon": "../web/public/icon-512.png",
     "win": { "target": "nsis" },
     "nsis": { "oneClick": true, "perMachine": false, "shortcutName": "Fleet", "artifactName": "Fleet-Setup-${version}.exe" },
