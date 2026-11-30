@@ -55,6 +55,8 @@ export const api = {
   setEffort: (id: string, effort: string | null) => post<ChatSummary>(`/api/chats/${id}/effort`, { effort }),
   context: (id: string) => j<ContextUsage>(`/api/chats/${id}/context`),
   rewind: (id: string, uuid: string, dryRun: boolean) => post<RewindPreview>(`/api/chats/${id}/rewind`, { uuid, dryRun }),
+  /** The chat goes on from before message `uuid`; `files` restores files first. `text` comes back on the chat's `rewound` event for the composer. */
+  rewindConversation: (id: string, uuid: string, files: boolean, text: string) => post<{ ok: true; files: RewindPreview | null }>(`/api/chats/${id}/rewind-conversation`, { uuid, files, text }),
   stopTask: (id: string, taskId: string) => post<{ ok: true }>(`/api/chats/${id}/tasks/${encodeURIComponent(taskId)}/stop`),
   suggestFiles: (id: string, q: string) => j<string[]>(`/api/chats/${id}/files/suggest?q=${encodeURIComponent(q)}`),
   answerQuestions: (id: string, permId: string, answers: Record<string, string>) => post<{ ok: boolean }>(`/api/chats/${id}/permission`, { id: permId, behavior: 'allow', answers }),

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronRight, CircleDashed, Loader2, Square, Undo2, X } from 'lucide-react';
+import { Check, ChevronRight, CircleDashed, Loader2, Square, X } from 'lucide-react';
 import type { BackgroundTask } from '../../../shared/types';
 import { api, type ContextUsage, type EditPreview, type TodoItem } from '../lib/api';
 import { md } from '../lib/markdown';
@@ -200,42 +200,6 @@ export function ContextPopover({ chatId, children, disabled }: { chatId: string;
         </div>
       )}
     </span>
-  );
-}
-
-// ---- restore files -------------------------------------------------------------------------
-
-/** "Restore files" on a message of this run: previews what would change, then puts the files back. The conversation itself stays. */
-export function RewindButton({ chatId, uuid, disabled }: { chatId: string; uuid: string; disabled: boolean }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const [preview, setPreview] = useState<{ canRewind: boolean; error?: string; files: string[]; insertions: number; deletions: number } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const start = () => {
-    setPreview(null); ref.current?.showModal();
-    api.rewind(chatId, uuid, true).then(setPreview).catch(e => setPreview({ canRewind: false, error: e.message, files: [], insertions: 0, deletions: 0 }));
-  };
-  const go = async () => {
-    setBusy(true);
-    try { const r = await api.rewind(chatId, uuid, false); const n = preview?.files.length ?? 0; actions.toast(r.canRewind ? `Restored ${n} file${n === 1 ? '' : 's'}` : r.error || 'Nothing was restored', r.canRewind ? 'info' : 'error'); ref.current?.close(); }
-    catch (e: any) { actions.toast(e.message, 'error'); } finally { setBusy(false); }
-  };
-  return (
-    <>
-      <button className="rewind-btn" disabled={disabled} onClick={start} title="Restore files to how they were before this message"><Undo2 size={12} aria-hidden="true" /> Restore files</button>
-      <dialog ref={ref} onClick={e => { if (e.target === ref.current) ref.current.close(); }}>
-        <h2>Restore files to before this message?</h2>
-        {!preview ? <div className="text-fg-muted">Checking what would change…</div>
-          : !preview.canRewind ? <div className="text-crit">{preview.error || 'Nothing to restore.'}</div>
-          : <>
-            <div className="mb-2 text-fg-muted">{preview.files.length} file{preview.files.length === 1 ? '' : 's'} would change <span className="text-good">+{preview.insertions}</span> <span className="text-crit">−{preview.deletions}</span>. The conversation is kept; only files on disk go back.</div>
-            <ul className="max-h-48 overflow-auto rounded border border-line bg-raised p-2 mono">{preview.files.map(f => <li key={f} className="truncate" title={f}>{f}</li>)}</ul>
-          </>}
-        <div className="mt-4 flex justify-end gap-2">
-          <button className="btn" onClick={() => ref.current?.close()}>Cancel</button>
-          <button className="btn primary" disabled={!preview?.canRewind || busy} onClick={go}>Restore</button>
-        </div>
-      </dialog>
-    </>
   );
 }
 

@@ -362,6 +362,12 @@ app.post('/api/chats/:id/mode', guarded(async (c, req) => { await c.setPermissio
 app.post('/api/chats/:id/effort', guarded(async (c, req) => { await c.setEffort(req.body?.effort ? String(req.body.effort) : null); return c.summary(); }));
 app.get('/api/chats/:id/context', guarded(c => c.contextUsage()));
 app.post('/api/chats/:id/rewind', guarded((c, req) => c.rewind(String(req.body?.uuid || ''), req.body?.dryRun !== false)));
+// Rewind and retry: the chat continues from before one of your messages. The uncut transcript is archived, not deleted, so it can still be found.
+app.post('/api/chats/:id/rewind-conversation', guarded(async (c, req) => {
+  const r = await c.rewindConversation(String(req.body?.uuid || ''), !!req.body?.files, String(req.body?.text || ''));
+  collector.archive(r.previous, true);
+  return { ok: true, files: r.files };
+}));
 app.post('/api/chats/:id/tasks/:taskId/stop', guarded(async (c, req) => { await c.stopTask(req.params.taskId); return { ok: true }; }));
 app.get('/api/chats/:id/files/suggest', guarded(async (c, req) => suggestFiles(c.cwd, String(req.query.q || ''))));
 // `!` commands: run in the chat's own shell. Output streams on the chat's event feed; the model only sees it when sent.

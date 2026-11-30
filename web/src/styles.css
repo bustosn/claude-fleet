@@ -174,8 +174,9 @@ dialog label { display: grid; gap: 4px; margin-bottom: 10px; font-size: 12px; co
 .msg.user.peer { background: var(--warn-soft); justify-self: start; max-width: 90%; border-color: color-mix(in srgb, var(--warn) 40%, transparent); border-radius: 16px 16px 16px 4px; }
 .msg.user.manual { background: var(--good-soft); justify-self: start; max-width: 90%; border-color: color-mix(in srgb, var(--good) 40%, transparent); border-radius: 16px 16px 16px 4px; }
 .msg.user.dialogue { background: var(--raised); justify-self: start; max-width: 90%; border-color: var(--line-strong); max-height: 240px; overflow: auto; border-radius: 16px 16px 16px 4px; }
-.msg.user .rewind-btn { display: none; align-items: center; gap: 4px; width: fit-content; margin: 6px 0 0 auto; font-size: 11px; color: var(--fg-muted); }
-.msg.user:hover .rewind-btn { display: flex; }
+.msg.user .msg-actions { display: none; gap: 12px; width: fit-content; margin: 6px 0 0 auto; }
+.msg.user:hover .msg-actions, .msg.user .msg-actions:focus-within { display: flex; }
+.rewind-btn { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--fg-muted); }
 .rewind-btn:hover:not(:disabled) { color: var(--fg); }
 .rewind-btn:disabled { opacity: 0.4; }
 /* Dialogue transcript: side A on the left, side B on the right, a moderator note between them. */
