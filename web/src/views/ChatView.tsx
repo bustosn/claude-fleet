@@ -706,7 +706,7 @@ function EntryView({ e, chatId, isFile, canRewind = false }: { e: Entry; chatId:
       <details className="msg thinking"><summary><Brain size={12} aria-hidden="true" /> Thinking</summary><div className="thinking-text">{e.text}</div></details>
     );
     case 'task': return <TaskRow t={e} chatId={chatId} />;
-    case 'assistant': return <div className={`msg assistant ${e.streaming ? 'opacity-90' : ''}`} dangerouslySetInnerHTML={{ __html: md(e.text, isFile) }} />;
+    case 'assistant': return <div className={`msg assistant ${e.streaming ? 'opacity-90' : ''}`} dangerouslySetInnerHTML={{ __html: md(e.text, isFile, p => api.fileRawUrl(chatId, p)) }} />;
     case 'tool': return <ToolRow e={e} />;
     case 'shell': return <ShellRow e={e} chatId={chatId} />;
     case 'sys': return <div className={`msg sys ${e.err ? 'err' : ''}`}>{e.text}</div>;

@@ -197,6 +197,15 @@ dialog label { display: grid; gap: 4px; margin-bottom: 10px; font-size: 12px; co
 .task-summary p { margin: 0 0 6px; } .task-summary p:last-child { margin: 0; } .task-summary ul { padding-left: 16px; list-style: disc; margin: 2px 0; }
 .task-summary pre { font-size: 11px; white-space: pre-wrap; } .task-summary h1, .task-summary h2, .task-summary h3, .task-summary h4 { font-size: 12px; font-weight: 650; margin: 4px 0 2px; color: var(--fg); }
 .msg.assistant li, .assistant-md li { margin: 2px 0; }
+/* Markdown beyond paragraphs: numbered and nested lists, task checkboxes, quotes, rules, images. */
+.msg.assistant ol, .assistant-md ol { margin: 6px 0; padding-left: 22px; list-style: decimal; }
+.msg.assistant li > ul, .msg.assistant li > ol, .assistant-md li > ul, .assistant-md li > ol { margin: 2px 0; }
+.msg.assistant li > ul, .assistant-md li > ul { list-style: circle; }
+.msg li.task { list-style: none; margin-left: -18px; } .msg li.task input { margin-right: 6px; vertical-align: -1px; accent-color: var(--accent); }
+.msg blockquote { margin: 8px 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--line-strong); color: var(--fg-muted); } .msg blockquote > :last-child { margin-bottom: 0; }
+.msg hr { border: 0; border-top: 1px solid var(--line-strong); margin: 14px 0; }
+.msg del { color: var(--fg-faint); }
+.msg img.md-img { display: block; max-width: 100%; max-height: 420px; margin: 8px 0; border-radius: 10px; border: 1px solid var(--line); }
 .msg.assistant h1, .msg.assistant h2, .msg.assistant h3, .msg.assistant h4, .assistant-md h1, .assistant-md h2, .assistant-md h3, .assistant-md h4 { margin: 14px 0 6px; font-family: var(--font-display); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; }
 .msg.assistant h1, .assistant-md h1 { font-size: 18px; } .msg.assistant h2, .assistant-md h2 { font-size: 16px; } .msg.assistant h3, .msg.assistant h4, .assistant-md h3, .assistant-md h4 { font-size: 14px; }
 .msg.assistant > :first-child, .msg.assistant p > h1:first-child, .msg.assistant p > h2:first-child, .msg.assistant p > h3:first-child { margin-top: 0; }
