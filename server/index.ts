@@ -360,6 +360,7 @@ const guarded = (fn: (c: import('./chat.js').Chat, req: Request) => Promise<unkn
 };
 app.post('/api/chats/:id/mode', guarded(async (c, req) => { await c.setPermissionMode(String(req.body?.mode || '')); return c.summary(); }));
 app.post('/api/chats/:id/effort', guarded(async (c, req) => { await c.setEffort(req.body?.effort ? String(req.body.effort) : null); return c.summary(); }));
+app.post('/api/chats/:id/fast', guarded(async (c, req) => { await c.setFast(!!req.body?.on); return c.summary(); }));
 app.get('/api/chats/:id/context', guarded(c => c.contextUsage()));
 app.post('/api/chats/:id/rewind', guarded((c, req) => c.rewind(String(req.body?.uuid || ''), req.body?.dryRun !== false)));
 app.post('/api/chats/:id/tasks/:taskId/stop', guarded(async (c, req) => { await c.stopTask(req.params.taskId); return { ok: true }; }));

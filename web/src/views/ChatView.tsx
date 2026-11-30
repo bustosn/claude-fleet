@@ -1,15 +1,20 @@
 import { useEffect, useReducer, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { ArrowRight, Brain, Code2, ExternalLink, FileText, FolderOpen, Paperclip, Pencil, Plug, Send, Square, Terminal as TerminalIcon, X } from 'lucide-react';
+import { ArrowRight, Brain, Code2, ExternalLink, FileText, FolderOpen, Mic, MicOff, Paperclip, Pencil, Plug, Send, Square, Terminal as TerminalIcon, X } from 'lucide-react';
 import { api, subscribe, type Attachment, type ChatEvent, type FilePreview, type ChatSummary, type ChatStatus, type McpServerView, type MessageOrigin, type ModelOption, type SlashCommandView } from '../lib/api';
 import { rankCommands } from '../lib/commands';
 import { md, esc, fileRefs, csvToMarkdownTable, userTables } from '../lib/markdown';
 import { fmtTokens, shortPath } from '../lib/format';
 import { actions, useStore } from '../lib/store';
 import { Status, WorktreePicker } from '../components/ui';
-import { MOD, modKey } from '../lib/platform';
+import { MOD, isMac, modKey } from '../lib/platform';
 import { ForwardDialog } from '../components/SidebarDialogs';
 import { AttachmentChips, MAX_ATTACHMENT, clipboardImages, fmtBytes, readAttachment, toSend, type Pending } from '../components/Attachments';
 import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../shared/types';
+import { useDraft } from './chat/draft';
+import { useDictation } from './chat/dictation';
+import { chord, openHeaderMenu } from './chat/shortcuts';
+import { QueuedChips, useSendQueue } from './chat/queue';
+import { PromptSearch, chatHistory, recordPrompt, usePromptHistory } from './chat/history';
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
 import { ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, RewindButton, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
 
@@ -126,15 +131,27 @@ export function ChatView({ chatId }: { chatId: string }) {
   const log = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [text, setText] = useState('');
+  useDraft(chatId, text, setText);
+  const dict = useDictation(text, setText);
   const [forward, setForward] = useState(false);
   const [commands, setCommands] = useState<SlashCommandView[]>([]);
   const [cmdIndex, setCmdIndex] = useState(0);
   const [cmdDismissed, setCmdDismissed] = useState(false);
-  const [histIdx, setHistIdx] = useState(-1);
+  const [searching, setSearching] = useState(false);
   const composer = useRef<CodeTextareaHandle>(null);
   const [attachments, setAttachments] = useState<Pending[]>([]);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
+  const sendNow = (t: string, sent: Pending[], keepText = false) => api.send(chatId, t, undefined, toSend(sent))
+    .catch(err => { dispatch({ type: 'sys', text: err.message, err: true }); setAttachments(a => [...sent, ...a]); if (keepText) setText(x => x || t); });
+  // While Claude works, Enter queues the message; it goes out when the turn ends. Stop (button or Esc) puts the queue back in the box.
+  const queue = useSendQueue(chatId, state.summary ? state.status : undefined, (t, a) => sendNow(t, a, true));
+  const pullQueued = (id: number) => { const q = queue.pull(id); if (q) { setText(t => t ? `${q.text}\n${t}` : q.text); setAttachments(a => [...q.attachments, ...a]); composer.current?.focus(); } };
+  const stop = () => {
+    const q = queue.takeAll();
+    if (q.length) { setText(t => [...q.map(x => x.text), t].filter(Boolean).join('\n\n')); setAttachments(a => [...q.flatMap(x => x.attachments), ...a]); }
+    api.interrupt(chatId);
+  };
 
   // Files dropped or pasted wait above the composer and go with the next message.
   const attach = async (files: File[]) => {
@@ -152,10 +169,11 @@ export function ChatView({ chatId }: { chatId: string }) {
   };
   const isFileDrag = (e: DragEvent) => e.dataTransfer.types.includes('Files');
 
-  // `!` runs in the chat's own shell. Up/Down walk earlier commands while the composer is empty or holds a one-line `!`.
+  // `!` runs in the chat's own shell. Up/Down on an empty box walk earlier messages and `!` commands of this chat; Ctrl+R searches all chats.
   const bang = text.startsWith('!');
   const shellRunning = [...state.entries].reverse().find((e): e is Extract<Entry, { k: 'shell' }> => e.k === 'shell' && !e.done);
-  const bangHistory = [...new Set(state.entries.filter((e): e is Extract<Entry, { k: 'shell' }> => e.k === 'shell').map(e => e.cmd).reverse())];
+  const history = chatHistory(state.entries, chatId);
+  const hist = usePromptHistory(history);
 
   // The command list exists once the Claude process has started; refetch after init in case it was empty before.
   const initDone = state.entries.length > 0 || state.status !== 'starting';
@@ -174,6 +192,7 @@ export function ChatView({ chatId }: { chatId: string }) {
   }, [chatId, atQuery, state.status === 'ended']); // eslint-disable-line react-hooks/exhaustive-deps
   const atOpen = atQuery != null && !atDismissed && atItems.length > 0;
   const pickFile = (p: string) => { setText(t => t.replace(/(^|\s)@[^\s@]*$/, `$1@${p} `)); setAtDismissed(false); setAtItems([]); composer.current?.focus(); };
+  const toggleFast = () => api.setFast(chatId, !state.summary?.fast).then(r => actions.toast(`Fast mode ${r.fast ? 'on' : 'off'}`)).catch(err => actions.toast(`Fast mode: ${err.message}`, 'error'));
   const cycleMode = () => {
     const cur = MODES.findIndex(m => m.value === (state.summary?.permissionMode || 'default'));
     api.setMode(chatId, MODES[(cur + 1) % MODES.length].value).catch(err => dispatch({ type: 'sys', text: `Could not switch mode: ${err.message}`, err: true }));
@@ -187,6 +206,14 @@ export function ChatView({ chatId }: { chatId: string }) {
   const pickCommand = (c: SlashCommandView) => { setText(`/${c.name} `); setCmdDismissed(true); composer.current?.focus(); };
   const onComposerKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); cycleMode(); return; }
+    if (dict.listening && e.key === 'Escape') { e.preventDefault(); dict.cancel(); return; }
+    if (dict.listening && !e.ctrlKey && !e.metaKey && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) dict.detach();
+    const ch = modKey(e) ? chord(e) : null;
+    if (ch === 'dictate') { e.preventDefault(); dict.toggle(); return; }
+    if (ch === 'model') { e.preventDefault(); openHeaderMenu('Model for this chat'); return; }
+    if (ch === 'effort') { e.preventDefault(); openHeaderMenu('Thinking effort for this chat'); return; }
+    if (ch === 'mode') { e.preventDefault(); openHeaderMenu('Permission mode for this chat'); return; }
+    if (ch === 'fast') { e.preventDefault(); toggleFast(); return; }
     if (atOpen && !menuOpen) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setAtIndex(i => (i + 1) % atItems.length); return; }
       if (e.key === 'ArrowUp') { e.preventDefault(); setAtIndex(i => (i - 1 + atItems.length) % atItems.length); return; }
@@ -201,11 +228,9 @@ export function ChatView({ chatId }: { chatId: string }) {
     }
     if (e.altKey && !e.ctrlKey && e.code === 'KeyV') { e.preventDefault(); pasteImage(); return; }
     if (e.key === 'Escape' && shellRunning) { e.preventDefault(); api.shellInterrupt(chatId).catch(() => {}); return; }
-    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && bangHistory.length && (text === '' || (bang && !text.includes('\n')))) {
-      const next = e.key === 'ArrowUp' ? Math.min(histIdx + 1, bangHistory.length - 1) : Math.max(histIdx - 1, -1);
-      e.preventDefault(); setHistIdx(next); setText(next < 0 ? '' : '!' + bangHistory[next]);
-      return;
-    }
+    if (e.key === 'Escape' && state.status === 'running' && e.currentTarget.dataset.code !== 'true') { e.preventDefault(); stop(); return; }
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.code === 'KeyR') { e.preventDefault(); setSearching(true); return; }
+    if (hist.onKey(e, text, setText)) return;
     // Inside a ``` block Enter is a new line; Ctrl+Enter sends from there.
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && (e.ctrlKey || e.metaKey || e.currentTarget.dataset.code !== 'true')) { e.preventDefault(); send(); }
   };
@@ -240,16 +265,15 @@ export function ChatView({ chatId }: { chatId: string }) {
     e?.preventDefault();
     const t = text.trim();
     if (t.startsWith('!')) { // attachments stay put for the next message to Claude
-      setText(''); setHistIdx(-1);
+      setText(''); hist.reset();
       const cmd = t.slice(1).trim(); if (!cmd) return;
       api.shell(chatId, cmd).catch(err => dispatch({ type: 'sys', text: err.message, err: true }));
       return;
     }
     if (!t && !attachments.length) return;
     const sent = attachments;
-    setText(''); setHistIdx(-1); setAttachments([]);
-    api.send(chatId, t, undefined, toSend(sent))
-      .catch(err => { dispatch({ type: 'sys', text: err.message, err: true }); setAttachments(a => [...sent, ...a]); });
+    setText(''); hist.reset(); setAttachments([]); recordPrompt(chatId, t);
+    if (state.status === 'running') queue.add(t, sent); else sendNow(t, sent);
   };
   // Paths in finished replies are checked once against the chat's folder; only files that exist become links.
   const [, setRefsVersion] = useState(0); // bumped when an answer arrives, to re-render with the new links
@@ -306,7 +330,7 @@ export function ChatView({ chatId }: { chatId: string }) {
         <Status state={state.status} />
         <button className="btn sm ghost" onClick={rename} title="Rename"><Pencil size={13} aria-hidden="true" /> Rename</button>
         <button className="btn sm ghost" onClick={() => setForward(true)} title="Send text to another live chat"><ArrowRight size={13} aria-hidden="true" /> Send to chat</button>
-        <button className="btn sm ghost" disabled={state.status !== 'running'} onClick={() => api.interrupt(chatId)} title="Interrupt the current turn"><Square size={12} aria-hidden="true" /> Stop</button>
+        <button className="btn sm ghost" disabled={state.status !== 'running'} onClick={stop} title="Interrupt the current turn (Esc in the message box)"><Square size={12} aria-hidden="true" /> Stop</button>
         <button className="btn sm ghost" onClick={() => api.endChat(chatId).then(() => actions.toast('Chat ended'))} title="End this chat process"><X size={13} aria-hidden="true" /> End</button>
       </header>
       {s?.forked && <div className="border-b border-warn/40 bg-warn-soft px-4 py-1.5 text-[11px] text-fg-muted">The original session is open in a terminal, so this chat continues a forked copy with its own session id.</div>}
@@ -327,11 +351,13 @@ export function ChatView({ chatId }: { chatId: string }) {
       <form className="composer" onSubmit={send}>
         {atOpen && !menuOpen && <FileMenu matches={atItems} index={Math.min(atIndex, atItems.length - 1)} onPick={pickFile} onHover={setAtIndex} />}
         {menuOpen && <CommandMenu matches={matches} index={Math.min(cmdIndex, matches.length - 1)} onPick={pickCommand} onHover={setCmdIndex} />}
+        {searching && <PromptSearch chatId={chatId} recent={history} onPick={p => { setText(t => t.trim() ? `${t}\n${p}` : p); setSearching(false); composer.current?.focus(); }} onClose={() => { setSearching(false); composer.current?.focus(); }} />}
         {bang && !menuOpen && <div className="panel menu-pop px-3 py-1.5 text-[11px] text-fg-faint">
           Runs in this chat's shell{s ? ` (${shortPath(s.cwd)})` : ''}. Enter runs, Esc interrupts, Up recalls. The output is yours until you send it to Claude.</div>}
         <div className="composer-box">
+          <QueuedChips items={queue.items} onPull={pullQueued} />
           {attachments.length > 0 && <div className="px-3 pt-3"><AttachmentChips items={attachments} onRemove={id => setAttachments(a => a.filter(x => x.id !== id))} /></div>}
-          <CodeTextarea ref={composer} className={`input ${bang ? 'mono' : ''}`} rows={3} value={text} placeholder={state.status === 'ended' ? 'This chat has ended.' : 'Message Claude…'} onChange={v => { setText(v); setCmdIndex(0); setCmdDismissed(false); setAtDismissed(false); setHistIdx(-1); }}
+          <CodeTextarea ref={composer} className={`input ${bang ? 'mono' : ''}`} rows={3} value={text} placeholder={state.status === 'ended' ? 'This chat has ended.' : 'Message Claude…'} onChange={v => { setText(v); setCmdIndex(0); setCmdDismissed(false); setAtDismissed(false); hist.reset(); }}
             onKeyDown={onComposerKey} onPaste={e => {
               const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); attach(files); return; }
               // A pasted CSV or spreadsheet range becomes a markdown table. execCommand keeps Ctrl+Z working to get the raw paste back.
@@ -340,8 +366,12 @@ export function ChatView({ chatId }: { chatId: string }) {
               if (table) { e.preventDefault(); document.execCommand('insertText', false, table + '\n'); }
             }} disabled={state.status === 'ended'} />
           <div className="composer-bar">
-            <span className="truncate"><span className="kbd">Enter</span> send · <span className="kbd">Shift</span>+<span className="kbd">Enter</span> new line · <span className="kbd">/</span> commands · <span className="kbd">@</span> files · <span className="kbd">!</span> shell · <span className="kbd">Shift</span>+<span className="kbd">Tab</span> mode</span>
+            <span className="truncate"><span className="kbd">Enter</span> {state.status === 'running' ? 'queue' : 'send'} · <span className="kbd">Shift</span>+<span className="kbd">Enter</span> new line · <span className="kbd">/</span> commands · <span className="kbd">@</span> files · <span className="kbd">!</span> shell · <span className="kbd">Shift</span>+<span className="kbd">Tab</span> mode · <span className="kbd">{isMac ? '⌘' : 'Ctrl'}</span>+<span className="kbd">Shift</span>+<span className="kbd">M</span>/<span className="kbd">E</span>/<span className="kbd">P</span>/<span className="kbd">F</span> model/effort/permissions/fast · <span className="kbd">Ctrl</span>+<span className="kbd">R</span> history{state.status === 'running' ? <> · <span className="kbd">Esc</span> stop</> : null}</span>
+            <div className="ml-auto flex items-center gap-2">
+              {dict.supported && <button className={`btn sm ghost ${dict.listening ? 'text-crit' : ''}`} type="button" disabled={state.status === 'ended'} onClick={() => { dict.toggle(); composer.current?.focus(); }} aria-pressed={dict.listening} aria-label="Dictate"
+                title={dict.listening ? 'Listening. Click to finish, Esc to cancel' : `Dictate (${isMac ? '⌘' : 'Ctrl'}+Shift+Space)`}>{dict.listening ? <MicOff size={14} aria-hidden="true" /> : <Mic size={14} aria-hidden="true" />}{dict.listening ? 'Listening…' : ''}</button>}
             <button className="send-btn" type="submit" aria-label="Send" title="Send (Enter)" disabled={state.status === 'ended' || (!text.trim() && !attachments.length)}><Send size={15} aria-hidden="true" /></button>
+            </div>
           </div>
         </div>
       </form>

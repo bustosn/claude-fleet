@@ -52,6 +52,7 @@ export const api = {
   forward: (id: string, text: string, from: { chatId?: string; title?: string }) => post<{ ok: true }>(`/api/chats/${id}/send`, { text, fromChatId: from.chatId, fromTitle: from.title }),
   permission: (id: string, permId: string, choice: PermissionChoice) => post<{ ok: boolean }>(`/api/chats/${id}/permission`, { id: permId, ...choice }),
   setMode: (id: string, mode: string) => post<ChatSummary>(`/api/chats/${id}/mode`, { mode }),
+  setFast: (id: string, on: boolean) => post<ChatSummary>(`/api/chats/${id}/fast`, { on }),
   setEffort: (id: string, effort: string | null) => post<ChatSummary>(`/api/chats/${id}/effort`, { effort }),
   context: (id: string) => j<ContextUsage>(`/api/chats/${id}/context`),
   rewind: (id: string, uuid: string, dryRun: boolean) => post<RewindPreview>(`/api/chats/${id}/rewind`, { uuid, dryRun }),
