@@ -11,6 +11,7 @@ import { ForwardDialog } from '../components/SidebarDialogs';
 import { AttachmentChips, MAX_ATTACHMENT, clipboardImages, fmtBytes, readAttachment, toSend, type Pending } from '../components/Attachments';
 import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../shared/types';
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
+import { nearAutoCompact } from './chat/compact';
 import { ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, RewindButton, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
 
 type Entry =
@@ -545,10 +546,12 @@ function TokenStrip({ t, running, chatId, ready }: { t: Tokens | null; running: 
   const out = t.turn.output + (running ? Math.round(t.estOut) : 0);
   const pct = t.contextWindow ? Math.round((t.context / t.contextWindow) * 100) : null;
   const level = pct == null ? '' : pct >= 90 ? 'text-crit' : pct >= 70 ? 'text-warn' : '';
+  const near = nearAutoCompact(t.context, t.contextWindow);
   const n = (v: number, cls = '') => <b className={`num text-fg-muted ${cls}`}>{fmtTokens(v)}</b>;
   return (
     <div className="token-strip mono" role="status" aria-live={running ? 'polite' : 'off'} title="Tokens: context is the prompt size at the latest model step; in/out are totals for the turn and the session">
       <ContextPopover chatId={chatId} disabled={!ready}><span>context {n(t.context, level)}{t.contextWindow ? <> of {fmtTokens(t.contextWindow)} <span className={level}>{pct}%</span></> : null}</span></ContextPopover>
+      {near && <span className="text-warn">Auto-compacts soon <button className="btn sm ml-1" disabled={running || !ready} title="Send /compact: summarise the conversation to free up context" onClick={() => api.send(chatId, '/compact').catch(err => actions.toast(err.message, 'error'))}>Compact</button></span>}
       <span>turn {n(read(t.turn))} in, {running && t.estOut > 0 ? '~' : ''}{n(out)} out</span>
       {t.total && <span>session {n(read(t.total))} in, {n(t.total.output)} out{t.cost != null ? `, $${t.cost.toFixed(2)}` : ''}</span>}
     </div>
