@@ -10,6 +10,7 @@ import { MOD, modKey } from '../lib/platform';
 import { ForwardDialog } from '../components/SidebarDialogs';
 import { AttachmentChips, MAX_ATTACHMENT, clipboardImages, fmtBytes, readAttachment, toSend, type Pending } from '../components/Attachments';
 import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../shared/types';
+import { useDraft } from './chat/draft';
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
 import { ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, RewindButton, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
 
@@ -126,6 +127,7 @@ export function ChatView({ chatId }: { chatId: string }) {
   const log = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [text, setText] = useState('');
+  useDraft(chatId, text, setText);
   const [forward, setForward] = useState(false);
   const [commands, setCommands] = useState<SlashCommandView[]>([]);
   const [cmdIndex, setCmdIndex] = useState(0);
