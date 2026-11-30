@@ -9,7 +9,7 @@ const path = require('node:path');
 const base = new URL(process.env.FLEET_URL || 'http://127.0.0.1:7777/');
 const isWin = process.platform === 'win32', isMac = process.platform === 'darwin';
 const stateFile = path.join(app.getPath('userData'), 'window.json');
-let win = null;
+let win = null, quick = null;
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
@@ -19,10 +19,10 @@ app.userAgentFallback = `${app.userAgentFallback} FleetDesktop/${app.getVersion(
 const readJson = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } };
 const readState = () => readJson(stateFile);
 
-// What Settings > Desktop app edits. Kept here, not in fleet.config.json, because the shell needs it before the page has loaded.
+// What Settings > Desktop app edits (and the zoom level, which the shortcuts below change). Kept here, not in fleet.config.json, because the shell needs it before the page has loaded.
 const prefsFile = path.join(app.getPath('userData'), 'prefs.json');
 const BOOLS = ['flash', 'badge', 'keepAwake', 'keepAwakeBattery'];
-const prefs = { flash: true, badge: true, keepAwake: true, keepAwakeBattery: true, ...readJson(prefsFile) };
+const prefs = { flash: true, badge: true, keepAwake: true, keepAwakeBattery: true, zoom: 0, ...readJson(prefsFile) };
 const savePrefs = () => { try { fs.writeFileSync(prefsFile, JSON.stringify(prefs)); } catch {} };
 const prefsInfo = () => {
   let onBattery = null;
@@ -49,6 +49,26 @@ async function load() {
     await new Promise(r => setTimeout(r, 2000));
     if (await serverUp()) return win.isDestroyed() ? undefined : win.loadURL(base.href);
   }
+}
+
+// The menu bar is hidden, so the window's own shortcuts are caught here: Ctrl+= / Ctrl+- / Ctrl+0 zoom (remembered), F11 full screen,
+// and Ctrl+Shift+I developer tools only when started with --devtools or FLEET_DEVTOOLS=1.
+const devtools = process.argv.includes('--devtools') || process.env.FLEET_DEVTOOLS === '1';
+function windowKeys(wc) {
+  wc.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown') return;
+    const mod = (isMac ? input.meta : input.control) && !input.alt, k = input.key;
+    const zoom = level => {
+      e.preventDefault();
+      prefs.zoom = Math.max(-3, Math.min(5, level)); savePrefs();
+      for (const w of BrowserWindow.getAllWindows()) if (w !== quick) w.webContents.setZoomLevel(prefs.zoom);
+    };
+    if (mod && (k === '=' || k === '+')) zoom(prefs.zoom + 0.5);
+    else if (mod && (k === '-' || k === '_')) zoom(prefs.zoom - 0.5);
+    else if (mod && k === '0') zoom(0);
+    else if (k === 'F11') { e.preventDefault(); const w = BrowserWindow.fromWebContents(wc); if (w) w.setFullScreen(!w.isFullScreen()); }
+    else if (devtools && mod && input.shift && k.toLowerCase() === 'i') { e.preventDefault(); wc.toggleDevTools(); }
+  });
 }
 
 function createWindow() {
@@ -83,6 +103,9 @@ function createWindow() {
   win.webContents.on('before-input-event', (_e, input) => {
     if (input.type === 'keyDown' && (input.key === 'F5' || ((input.control || input.meta) && input.key.toLowerCase() === 'r'))) load();
   });
+  windowKeys(win.webContents);
+  win.webContents.on('did-finish-load', () => win.webContents.setZoomLevel(prefs.zoom));
+  win.webContents.on('did-create-window', child => windowKeys(child.webContents));
   load();
 }
 
