@@ -13,6 +13,7 @@ import { Notifier } from './components/Notifier';
 import { MOD } from './lib/platform';
 import { registerAppShortcuts } from './lib/appShortcuts';
 import { ShortcutsOverlay } from './components/ShortcutsOverlay';
+import { TabSwitcher } from './components/TabSwitcher';
 import { ChevronRight } from 'lucide-react';
 
 export function App() {
@@ -54,6 +55,7 @@ export function App() {
       <StatusStrip />
       <CommandPalette />
       <ShortcutsOverlay />
+      <TabSwitcher />
       <Toast />
       <Notifier />
     </div>
