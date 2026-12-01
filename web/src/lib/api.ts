@@ -47,6 +47,7 @@ export const api = {
   mcp: (id: string) => j<McpServerView[]>(`/api/chats/${id}/mcp`),
   mcpAction: (id: string, name: string, action: 'reconnect' | 'enable' | 'disable') => post<McpServerView[]>(`/api/chats/${id}/mcp/${encodeURIComponent(name)}/${action}`),
   mcpLogin: (id: string) => post<TerminalSummary>(`/api/chats/${id}/mcp/login`),
+  claudeLogin: (id: string) => post<TerminalSummary>(`/api/chats/${id}/claude-login`),
   send: (id: string, text: string, fromChatId?: string, attachments?: Attachment[]) => post<{ ok: true }>(`/api/chats/${id}/send`, { text, fromChatId, attachments }),
   /** Forwarded text: from a live chat (`chatId`), or from a saved conversation, which only has a title. */
   forward: (id: string, text: string, from: { chatId?: string; title?: string }) => post<{ ok: true }>(`/api/chats/${id}/send`, { text, fromChatId: from.chatId, fromTitle: from.title }),

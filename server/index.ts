@@ -262,6 +262,12 @@ app.post('/api/chats/:id/mcp/login', (req, res) => {
   try { const t = terminals.open({ cwd: c.cwd }); t.write('claude\r'); res.json(t.summary()); }
   catch (err) { res.status(500).json({ error: `could not start a shell: ${errText(err)}` }); }
 });
+// Re-authenticate Claude itself: same as typing `claude /login` in a shell. The browser OAuth is finished by the user in the terminal tab.
+app.post('/api/chats/:id/claude-login', (req, res) => {
+  const c = chats.get(req.params.id); if (!c) return res.status(404).json({ error: 'no such chat' });
+  try { const t = terminals.open({ cwd: c.cwd }); t.write('claude /login\r'); res.json(t.summary()); }
+  catch (err) { res.status(500).json({ error: `could not start a shell: ${errText(err)}` }); }
+});
 app.post('/api/chats/:id/mcp/:name/:action', async (req, res) => {
   const c = chats.get(req.params.id); if (!c) return res.status(404).json({ error: 'no such chat' });
   const { name, action } = req.params;
