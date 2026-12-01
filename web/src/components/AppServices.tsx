@@ -3,6 +3,7 @@ import { actions } from '../lib/store';
 import { desktop, hasDesktopSettings } from '../lib/desktop';
 import { modKey } from '../lib/platform';
 import { DesktopBridge } from './DesktopBridge';
+import { UpdateNotice } from './UpdateNotice';
 
 /** Things the main window does without drawing anything of its own: the Settings shortcut and the pieces below. Mounted once in App. */
 export function AppServices() {
@@ -20,5 +21,5 @@ export function AppServices() {
       else if (cmd.type === 'settings') actions.go({ kind: 'settings', section: 'desktop' });
     });
   }, []);
-  return <DesktopBridge />;
+  return <><DesktopBridge /><UpdateNotice /></>;
 }

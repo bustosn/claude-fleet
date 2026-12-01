@@ -2,7 +2,6 @@ import { useEffect, useState, type ComponentType, type KeyboardEvent } from 'rea
 import { AppWindow, Bell, GitBranch, GitPullRequest, Keyboard, Palette, SlidersHorizontal, type LucideIcon } from 'lucide-react';
 import { actions, useStore, type Theme } from '../../lib/store';
 import { SCALES, playChime, setAppearance, setNotify, usePrefs } from '../../lib/prefs';
-import { settingsApi, type BuildInfo } from '../../lib/api';
 import { desktop, hasDesktopSettings, type DesktopInfo, type DesktopPrefs } from '../../lib/desktop';
 import { MOD } from '../../lib/platform';
 import { DraftInput, Row, Select, Toggle, type useServerSettings } from './fields';
@@ -115,18 +114,15 @@ function accelerator(e: KeyboardEvent): string | null {
 type Toggles = 'flash' | 'badge' | 'keepAwake' | 'keepAwakeBattery' | 'tray' | 'closeToTray';
 function DesktopApp() {
   const [info, setInfo] = useState<DesktopInfo | null>(null);
-  const [build, setBuild] = useState<BuildInfo | null>(null);
-  useEffect(() => { desktop?.getInfo().then(setInfo).catch(() => {}); settingsApi.build().then(setBuild).catch(() => {}); }, []);
+  useEffect(() => { desktop?.getInfo().then(setInfo).catch(() => {}); }, []);
   if (!info) return <Loading />;
   const set = (patch: Partial<DesktopPrefs>) => desktop!.setPrefs(patch).then(setInfo).catch(e => actions.toast(e.message, 'error'));
   const p = info.prefs;
-  const outdated = !!build?.desktopVersion && build.desktopVersion !== info.version;
   const T = (k: Toggles, label: string, help: string, disabled = false) => (
     <Row label={label} help={help}><Toggle label={label} on={p[k]} disabled={disabled} onChange={v => set({ [k]: v })} /></Row>
   );
   return (
     <>
-      {outdated && <div className="mb-3 rounded-md border border-warn bg-warn-soft px-3 py-2 text-[12px]">Desktop shell is outdated (running {info.version}, this checkout has {build!.desktopVersion}). Run <code className="mono">npm run desktop</code> to rebuild it.</div>}
       {T('flash', 'Flash the taskbar', 'When something needs you and Fleet is not focused.')}
       {T('badge', 'Needs-you badge', info.platform === 'win32' ? 'The count on the taskbar icon.' : 'The count on the dock icon.')}
       {T('keepAwake', 'Keep the computer awake', 'While any chat is running, so it does not sleep mid-task. The screen can still turn off.')}
