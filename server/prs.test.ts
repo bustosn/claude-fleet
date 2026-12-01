@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkOf, ghProblem, parsePr, rollup } from './prs.js';
+import { archivable, checkOf, ghProblem, parsePr, rollup } from './prs.js';
 
 test('checkOf reads check runs and commit statuses', () => {
   assert.deepEqual(checkOf({ __typename: 'CheckRun', name: 'test', workflowName: 'CI', status: 'COMPLETED', conclusion: 'FAILURE', detailsUrl: 'u' }), { name: 'test', workflow: 'CI', state: 'fail', url: 'u' });
@@ -28,4 +28,10 @@ test('ghProblem tells no PR apart from gh trouble', () => {
   assert.equal(ghProblem('no pull requests found for branch "fleet/x"'), null);
   assert.match(ghProblem('To get started with GitHub CLI, please run:  gh auth login')!, /not signed in/);
   assert.match(ghProblem('none of the git remotes configured for this repository point to a known GitHub host')!, /no GitHub remote/);
+});
+
+test('archivable skips pinned, archived, running chats and other folders', () => {
+  const c = (sessionId: string, o: any = {}) => ({ sessionId, cwd: 'C:/W/a', archived: false, pinned: false, running: null, chat: null, ...o });
+  const list = [c('a'), c('b', { pinned: true }), c('c', { archived: true }), c('d', { chat: { status: 'running', background: 0 } }), c('e', { chat: { status: 'idle', background: 0 } }), c('f', { cwd: 'C:/w/other' }), c('g', { chat: { status: 'idle', background: 1 } })];
+  assert.deepEqual(archivable(list, 'c:/w/a'), ['a', 'e']);
 });

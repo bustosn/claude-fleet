@@ -25,9 +25,9 @@ import { ConflictError, Ide } from './ide.js';
 import { grep } from './ideGrep.js';
 import * as git from './ideGit.js';
 import * as chatGit from './chatGit.js';
-import { PrWatcher } from './prs.js';
+import { PrWatcher, archivable } from './prs.js';
 import { LspManager, type LspKind } from './lsp.js';
-import { run, errText } from './util.js';
+import { run, errText, normPath, mapLimit } from './util.js';
 
 // Fleet tools are deliberately auto-approved via allowedTools; the SDK warns about that on every chat start.
 process.on('warning', w => { if ((w as any).code !== 'CLAUDE_SDK_CAN_USE_TOOL_SHADOWED') console.warn(w); });
@@ -651,6 +651,24 @@ chats.persistTo(path.join(stateDir, `chats-${config.port}.json`));
 sql.persistTo(path.join(stateDir, `sql-${config.port}.json`));
 dialogues.persistTo(path.join(stateDir, `dialogues-${config.port}.json`));
 tasks.persistTo(path.join(stateDir, `tasks-${config.port}.json`));
+prs.persistTo(path.join(stateDir, `pr-states-${config.port}.json`));
+// prs.autoArchiveOnClose: a conversation whose branch's PR is merged or closed goes to Archived. Live chats are checked through the PR chip's polling;
+// this sweep covers chats nobody is looking at and conversations active in the last week, every 5 minutes.
+prs.on('closed', (cwd: string, pr: { number: number; state: string }) => {
+  if (!config.prs.autoArchiveOnClose) return;
+  for (const id of archivable(collector.snapshot.conversations, cwd)) {
+    collector.archive(id, true);
+    console.log(`archived conversation ${id}: PR #${pr.number} was ${pr.state.toLowerCase()} (${cwd})`);
+  }
+});
+setInterval(() => {
+  if (!config.prs.autoArchiveOnClose) return;
+  const weekAgo = Date.now() - 7 * 86400000;
+  const cwds = new Map<string, string>();
+  for (const c of chats.list()) if (c.sessionId) cwds.set(normPath(c.cwd), c.cwd);
+  for (const c of collector.snapshot.conversations) if (!c.archived && c.cwd && (c.lastModified || 0) > weekAgo) cwds.set(normPath(c.cwd), c.cwd);
+  void mapLimit([...cwds.values()].filter(d => fs.existsSync(d)).slice(0, 40), 2, d => prs.get(d).catch(() => null));
+}, 5 * 60000).unref();
 const server = createServer(app);
 const wss = new WebSocketServer({ noServer: true });
 const lsp = new LspManager(stateDir);

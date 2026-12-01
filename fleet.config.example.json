@@ -12,6 +12,9 @@
     "archiveAfterDays": 14
   },
   "claudeInChrome": true,
+  "prs": {
+    "autoArchiveOnClose": false
+  },
   "dispatch": {
     "permissionMode": "auto",
     "defaultModel": "fable",

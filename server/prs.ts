@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
 import { execFile } from 'node:child_process';
 import type { PrCheck, PrInfo, PrStatus } from '../shared/types.js';
 import { normPath } from './util.js';
@@ -57,16 +58,38 @@ export function ghProblem(err: string): string | null {
 
 const UNRESOLVED = 'query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100){nodes{isResolved}}}}}';
 
+/** Conversations in `cwd` that auto-archive may archive now: not archived, not pinned, and not running a turn or background work. */
+export function archivable(conversations: { sessionId: string; cwd: string | null; archived: boolean; pinned: boolean; running: unknown; chat: { status: string; background: number } | null }[], cwd: string): string[] {
+  const k = normPath(cwd);
+  return conversations.filter(c => c.sessionId && c.cwd && normPath(c.cwd) === k && !c.archived && !c.pinned && !c.running && !(c.chat && (c.chat.status === 'running' || c.chat.status === 'needs-you' || c.chat.background > 0))).map(c => c.sessionId);
+}
+
+/** Emits `closed` (cwd, pr) when a folder's PR, last seen open, is seen merged or closed. The last state seen per folder is kept on disk, so a restart in between still counts. */
 export class PrWatcher extends EventEmitter {
   private cache = new Map<string, { at: number; status: PrStatus }>();
   private flights = new Map<string, Promise<PrStatus>>();
+  private seen: Record<string, { number: number; state: PrInfo['state'] }> = {};
+  private file: string | null = null;
+
+  persistTo(file: string) {
+    this.file = file;
+    try { this.seen = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch {}
+  }
+  private observe(cwd: string, status: PrStatus) {
+    const pr = status.pr; if (!pr) return;
+    const k = normPath(cwd), prev = this.seen[k];
+    if (prev?.number === pr.number && prev.state === pr.state) return;
+    this.seen[k] = { number: pr.number, state: pr.state };
+    if (this.file) try { fs.writeFileSync(this.file, JSON.stringify(this.seen, null, 1)); } catch {}
+    if (prev?.number === pr.number && prev.state === 'OPEN' && pr.state !== 'OPEN') this.emit('closed', cwd, pr);
+  }
 
   /** The PR for the folder's current branch; cached for a minute unless `force`. */
   get(cwd: string, force = false): Promise<PrStatus> {
     const k = normPath(cwd), hit = this.cache.get(k);
     if (!force && hit && Date.now() - hit.at < FRESH_MS) return Promise.resolve(hit.status);
     const busy = this.flights.get(k); if (busy) return busy;
-    const p = this.fetch(cwd).then(status => { this.cache.set(k, { at: Date.now(), status }); this.emit('status', cwd, status); return status; }).finally(() => this.flights.delete(k));
+    const p = this.fetch(cwd).then(status => { this.cache.set(k, { at: Date.now(), status }); this.observe(cwd, status); this.emit('status', cwd, status); return status; }).finally(() => this.flights.delete(k));
     this.flights.set(k, p);
     return p;
   }
