@@ -7,7 +7,7 @@ import type { DialogueManager } from './dialogue.js';
 import type { TeleportTunnel } from '../shared/types.js';
 import { qaTools } from './qa/tools.js';
 
-export const FLEET_TOOL_NAMES = ['fleet_list_chats', 'fleet_send', 'fleet_ask', 'fleet_reply', 'fleet_read', 'fleet_report', 'fleet_teleport_status', 'fleet_tunnel_restart', 'fleet_teleport_login', 'fleet_sql', 'fleet_dialogue_start', 'fleet_dialogue_read'].map(n => `mcp__fleet__${n}`);
+export const FLEET_TOOL_NAMES = ['fleet_list_chats', 'fleet_spawn_chat', 'fleet_send', 'fleet_ask', 'fleet_reply', 'fleet_read', 'fleet_report', 'fleet_teleport_status', 'fleet_tunnel_restart', 'fleet_teleport_login', 'fleet_sql', 'fleet_dialogue_start', 'fleet_dialogue_read'].map(n => `mcp__fleet__${n}`);
 
 const text = (s: unknown) => ({ content: [{ type: 'text' as const, text: typeof s === 'string' ? s : JSON.stringify(s, null, 1) }] });
 const fail = (s: string) => ({ content: [{ type: 'text' as const, text: s }], isError: true });
@@ -22,12 +22,27 @@ export function createFleetServer(mgr: ChatManager, self: Chat) {
 
   return createSdkMcpServer({
     name: 'fleet', version: '0.2.0',
-    instructions: 'Other Claude chats are running on this machine, often in other repos or worktrees. Use fleet_list_chats to see them, fleet_ask when you need an answer from one, fleet_send to hand something over without waiting, and fleet_reply to answer an ask that was sent to you. Keep messages specific: say which repo, branch, file, or ticket you mean.'
+    instructions: 'Other Claude chats are running on this machine, often in other repos or worktrees. Use fleet_list_chats to see them, fleet_ask when you need an answer from one, fleet_send to hand something over without waiting, and fleet_reply to answer an ask that was sent to you. To hand work to a fresh agent, use fleet_spawn_chat. Keep messages specific: say which repo, branch, file, or ticket you mean.'
       + (mgr.dialogues ? ' To have a design or plan argued out from two sides before building it, start a dialogue with fleet_dialogue_start (two new chats, watched live in Fleet) and read it back with fleet_dialogue_read.' : '')
       + (mgr.teleport?.enabled ? ' Local DB ports (3316, 3317, ...) are Teleport tunnels: when a connection to one fails, call fleet_teleport_status and fleet_tunnel_restart instead of asking for reset.sh.' : ''),
     tools: [
       tool('fleet_list_chats', 'List the other chats in the fleet with their id, title, repo, branch, working directory, and status.', {},
         async () => text(peers().map(c => ({ chat_id: c.id, title: c.title, repo: c.repo, branch: c.branch, cwd: c.cwd, status: c.status, model: c.model })))),
+
+      tool('fleet_spawn_chat', 'Start a new chat and give it a handoff as its first message, so it begins working at once. Use it when the person asks you to hand the work over to a fresh agent. The handoff must stand on its own: the new chat knows nothing of this conversation. It returns the new chat id; keep working or end your turn, and use fleet_read or fleet_send to follow it.', {
+        handoff: z.string().describe('The full handoff, written for a reader with no context: goal, current state, what is done, files and branch, decisions and why, open questions, and the next step to take. No secrets.'),
+        title: z.string().optional().describe('Short name for the new chat, shown in the sidebar'),
+        cwd: z.string().optional().describe("Folder the new chat works in. Default: this chat's folder."),
+        model: z.string().optional().describe("Model (fable, opus, sonnet...). Default: Fleet's default model."),
+        plan_mode: z.boolean().optional().describe('Start in plan mode (reads code, changes nothing until the person approves). Default false.'),
+      }, async ({ handoff, title, cwd, model, plan_mode }) => {
+        try {
+          const c = mgr.open({ cwd: cwd || self.cwd, model: model || undefined, permissionMode: plan_mode ? 'plan' : undefined });
+          if (title) c.label = title;
+          c.send(handoff, { kind: 'peer', fromChatId: self.id, fromTitle: self.title });
+          return text(`Started "${c.title}" (${c.id}) in ${c.cwd} and delivered the handoff. It is working now. Tell the person its name so they can switch to it.`);
+        } catch (err: any) { return fail(String(err.message || err)); }
+      }),
 
       tool('fleet_send', 'Send a message to another chat without waiting for a reply. Use it to hand over findings, a request, or an answer to a question you were asked outside of an ask.', {
         chat_id: z.string().describe('Target chat id from fleet_list_chats'),

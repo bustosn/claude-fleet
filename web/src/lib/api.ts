@@ -55,6 +55,7 @@ export const api = {
   mcpSave: (id: string, body: { scope: McpScope; name: string; config: McpServerConfig; from?: { scope: McpScope; name: string } }) => j<{ entries: McpConfigEntry[]; apply: McpApplyResult }>(`/api/chats/${id}/mcp-config`, { method: 'PUT', body: JSON.stringify(body) }),
   mcpRemove: (id: string, scope: McpScope, name: string) => post<{ entries: McpConfigEntry[]; apply: McpApplyResult }>(`/api/chats/${id}/mcp-config/remove`, { scope, name }),
   mcpLogin: (id: string) => post<TerminalSummary>(`/api/chats/${id}/mcp/login`),
+  claudeLogin: (id: string) => post<TerminalSummary>(`/api/chats/${id}/claude-login`),
   send: (id: string, text: string, fromChatId?: string, attachments?: Attachment[]) => post<{ ok: true }>(`/api/chats/${id}/send`, { text, fromChatId, attachments }),
   /** Forwarded text: from a live chat (`chatId`), or from a saved conversation, which only has a title. */
   forward: (id: string, text: string, from: { chatId?: string; title?: string }) => post<{ ok: true }>(`/api/chats/${id}/send`, { text, fromChatId: from.chatId, fromTitle: from.title }),

@@ -777,6 +777,20 @@ function ShellRow({ e, chatId }: { e: Extract<Entry, { k: 'shell' }>; chatId: st
   );
 }
 
+const AUTH_ERROR = /failed to authenticate|oauth session expired|please run \/login|invalid api key|authentication_error/i;
+
+/** Shown under an expired-session error: opens a terminal running `claude /login`, the same flow as the CLI. Finish the browser sign-in there, then resend. */
+function ClaudeLoginButton({ chatId }: { chatId: string }) {
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try { const t = await api.claudeLogin(chatId); actions.go({ kind: 'terminal', id: t.id }); actions.toast('Finish the browser sign-in in the terminal, then resend your message'); }
+    catch (err: any) { actions.toast(`Could not open a terminal: ${err.message}`, 'error'); }
+    finally { setBusy(false); }
+  };
+  return <button className="btn sm ml-2" disabled={busy} onClick={go}>Sign in to Claude…</button>;
+}
+
 function EntryView({ e, chatId, isFile, idle = false, last = false }: { e: Entry; chatId: string; isFile?: (path: string) => boolean; idle?: boolean; last?: boolean }) {
   switch (e.k) {
     case 'user': {
@@ -792,7 +806,7 @@ function EntryView({ e, chatId, isFile, idle = false, last = false }: { e: Entry
     case 'assistant': return <div className={`msg assistant ${e.streaming ? 'opacity-90' : ''}`}>{!e.streaming && <MsgMeta at={e.at} text={e.text} />}<div className="contents" dangerouslySetInnerHTML={{ __html: md(e.text, isFile, p => api.fileRawUrl(chatId, p)) }} /></div>;
     case 'tool': return <ToolRow e={e} />;
     case 'shell': return <ShellRow e={e} chatId={chatId} />;
-    case 'sys': return <div className={`msg sys ${e.err ? 'err' : ''}`}>{e.text}</div>;
+    case 'sys': return <div className={`msg sys ${e.err ? 'err' : ''}`}>{e.text}{e.err && AUTH_ERROR.test(e.text) && <ClaudeLoginButton chatId={chatId} />}</div>;
     case 'perm': return e.questions?.length ? <QuestionCard e={e} chatId={chatId} /> : <PermissionCard e={e} chatId={chatId} />;
   }
 }
