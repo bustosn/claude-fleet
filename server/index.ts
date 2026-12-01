@@ -26,8 +26,10 @@ import { PAGE_CSP, openFile, openFolder, preview, previewAsset, rawImage, statRe
 import { ConflictError, Ide } from './ide.js';
 import { grep } from './ideGrep.js';
 import * as git from './ideGit.js';
+import * as chatGit from './chatGit.js';
+import { PrWatcher, archivable } from './prs.js';
 import { LspManager, type LspKind } from './lsp.js';
-import { run, errText } from './util.js';
+import { run, errText, normPath, mapLimit } from './util.js';
 import type { McpScope } from '../shared/types.js';
 
 // Fleet tools are deliberately auto-approved via allowedTools; the SDK warns about that on every chat start.
@@ -38,6 +40,7 @@ const stateDir = path.join(root, 'state');
 fs.mkdirSync(stateDir, { recursive: true });
 
 const chats = new ChatManager(config);
+const prs = new PrWatcher();
 const collector = new Collector(config, chats, path.join(stateDir, `homes-${config.port}.json`), path.join(stateDir, `conversation-marks-${config.port}.json`));
 chats.titleFor = id => collector.titleOf(id);
 chats.locate = (cwd, sessionId, title) => collector.locate(cwd, sessionId, title);
@@ -419,6 +422,13 @@ app.post('/api/chats/:id/rewind-conversation', guarded(async (c, req) => {
 }));
 app.post('/api/chats/:id/tasks/:taskId/stop', guarded(async (c, req) => { await c.stopTask(req.params.taskId); return { ok: true }; }));
 app.get('/api/chats/:id/files/suggest', guarded(async (c, req) => suggestFiles(c.cwd, String(req.query.q || ''))));
+// The Changes pane: what the chat's checkout changed since its branch left the base (uncommitted work included), and one file's two sides.
+const baseOf = (req: Request) => req.query.base ? String(req.query.base) : null;
+app.get('/api/chats/:id/changes', guarded((c, req) => chatGit.changes(c.cwd, baseOf(req))));
+app.get('/api/chats/:id/changes/file', guarded((c, req) => chatGit.fileDiff(c.cwd, baseOf(req), String(req.query.path || ''))));
+// The PR card: the branch's pull request through gh (kept a minute), and turning on auto-merge. Creating a PR is left to the chat.
+app.get('/api/chats/:id/pr', guarded((c, req) => prs.get(c.cwd, req.query.force === '1')));
+app.post('/api/chats/:id/pr/merge', guarded((c, req) => prs.mergeWhenReady(c.cwd, ['squash', 'rebase'].includes(req.body?.method) ? req.body.method : 'merge')));
 // `!` commands: run in the chat's own shell. Output streams on the chat's event feed; the model only sees it when sent.
 app.post('/api/chats/:id/shell', (req, res) => {
   const c = chats.get(req.params.id); if (!c) return res.status(404).json({ error: 'no such chat' });
@@ -696,6 +706,24 @@ chats.persistTo(path.join(stateDir, `chats-${config.port}.json`));
 sql.persistTo(path.join(stateDir, `sql-${config.port}.json`));
 dialogues.persistTo(path.join(stateDir, `dialogues-${config.port}.json`));
 tasks.persistTo(path.join(stateDir, `tasks-${config.port}.json`));
+prs.persistTo(path.join(stateDir, `pr-states-${config.port}.json`));
+// prs.autoArchiveOnClose: a conversation whose branch's PR is merged or closed goes to Archived. Live chats are checked through the PR chip's polling;
+// this sweep covers chats nobody is looking at and conversations active in the last week, every 5 minutes.
+prs.on('closed', (cwd: string, pr: { number: number; state: string }) => {
+  if (!config.prs.autoArchiveOnClose) return;
+  for (const id of archivable(collector.snapshot.conversations, cwd)) {
+    collector.archive(id, true);
+    console.log(`archived conversation ${id}: PR #${pr.number} was ${pr.state.toLowerCase()} (${cwd})`);
+  }
+});
+setInterval(() => {
+  if (!config.prs.autoArchiveOnClose) return;
+  const weekAgo = Date.now() - 7 * 86400000;
+  const cwds = new Map<string, string>();
+  for (const c of chats.list()) if (c.sessionId) cwds.set(normPath(c.cwd), c.cwd);
+  for (const c of collector.snapshot.conversations) if (!c.archived && c.cwd && (c.lastModified || 0) > weekAgo) cwds.set(normPath(c.cwd), c.cwd);
+  void mapLimit([...cwds.values()].filter(d => fs.existsSync(d)).slice(0, 40), 2, d => prs.get(d).catch(() => null));
+}, 5 * 60000).unref();
 const server = createServer(app);
 const wss = new WebSocketServer({ noServer: true });
 const lsp = new LspManager(stateDir);

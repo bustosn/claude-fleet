@@ -1,9 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, lineNumbers } from '@codemirror/view';
 import { syntaxHighlighting } from '@codemirror/language';
-import { MergeView, goToNextChunk, goToPreviousChunk } from '@codemirror/merge';
+import { MergeView, goToNextChunk, goToPreviousChunk, unifiedMergeView } from '@codemirror/merge';
 import { theme } from '../sql/SqlEditor';
 import { ideHighlight } from './syntax';
 import { languageFor } from './languages';
@@ -73,3 +73,39 @@ export function DiffView({ spec, onClose }: { spec: DiffSpec; onClose: () => voi
     </div>
   );
 }
+
+export interface UnifiedDiffHandle { next: () => void; prev: () => void }
+
+/** One file's change in a single column (the Changes pane beside a chat): removed lines shown above the lines that replaced them, unchanged
+ *  stretches folded. Clicking a line number calls `onLine` with that line of the new version. */
+export const UnifiedDiff = forwardRef<UnifiedDiffHandle, { path: string; oldText: string; newText: string; onLine?: (line: number, text: string) => void }>(
+  function UnifiedDiff({ path, oldText, newText, onLine }, ref) {
+    const host = useRef<HTMLDivElement>(null);
+    const view = useRef<EditorView | null>(null);
+    const onLineRef = useRef(onLine); onLineRef.current = onLine;
+    useImperativeHandle(ref, () => ({ next: () => { if (view.current) goToNextChunk(view.current); }, prev: () => { if (view.current) goToPreviousChunk(view.current); } }), []);
+    useEffect(() => {
+      if (!host.current) return;
+      const lang = new Compartment();
+      const v = new EditorView({
+        parent: host.current,
+        state: EditorState.create({ doc: newText, extensions: [
+          lineNumbers({ domEventHandlers: { click: (ev, line) => { const l = ev.state.doc.lineAt(line.from); onLineRef.current?.(l.number, l.text); return true; } } }),
+          syntaxHighlighting(ideHighlight), theme, diffTheme, unifiedTheme, EditorState.readOnly.of(true), EditorView.editable.of(false), lang.of([]),
+          unifiedMergeView({ original: oldText, mergeControls: false, gutter: true, collapseUnchanged: { margin: 3, minSize: 5 } }),
+        ] }),
+      });
+      view.current = v;
+      languageFor(path).then(ext => { if (ext && view.current === v) v.dispatch({ effects: lang.reconfigure(ext) }); });
+      setTimeout(() => { if (view.current === v) goToNextChunk(v); }, 50);
+      return () => { v.destroy(); view.current = null; };
+    }, [path, oldText, newText]);
+    return <div ref={host} className="min-h-0 flex-1 overflow-auto" />;
+  });
+
+const unifiedTheme = EditorView.baseTheme({
+  '&': { height: '100%' },
+  '.cm-lineNumbers .cm-gutterElement': { cursor: 'pointer' },
+  '.cm-lineNumbers .cm-gutterElement:hover': { color: 'var(--accent)', textDecoration: 'underline' },
+  '.cm-deletedChunk': { paddingLeft: '6px' },
+});

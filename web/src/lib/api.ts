@@ -1,4 +1,4 @@
-import type { Attachment, ContextUsage, PermissionChoice, RewindPreview, AwsRun, AwsStatus, TeleportRun, TeleportSetupInfo, TeleportStatus, TeleportTunnel, TunnelSpec, ChatEvent, ChatSummary, DialogueSummary, FilePreview, FileRef, IdeEntry, IdeFile, IdeBlame, IdeHunk, IdeLogEntry, IdeGitStatus, McpApplyResult, McpConfigEntry, McpServerConfig, McpScope, McpServerView, ModelOption, SlashCommandView, Snapshot, TaskSummary, TerminalSummary, JiraIssuePreview, JiraStatus, JiraBoard, JiraTransition, JiraCreateInfo, JiraCreated, SqlInfo, SqlSchema, SqlColumnInfo, SqlIndexInfo, SqlTab, SqlHistoryEntry, SqlCredential, SqlLookup, SqlProcess, SqlTableMeta, SqlReference, SqlColumnHit, SqlSaved, SqlSnippet, SqlValue, UsageReport, SqlTx, QaRunSummary, QaRunDetail } from '../../../shared/types';
+import type { Attachment, ContextUsage, PermissionChoice, RewindPreview, AwsRun, AwsStatus, TeleportRun, TeleportSetupInfo, TeleportStatus, TeleportTunnel, TunnelSpec, ChatEvent, ChatSummary, DialogueSummary, FilePreview, FileRef, IdeEntry, IdeFile, IdeBlame, IdeHunk, IdeLogEntry, IdeGitStatus, McpApplyResult, McpConfigEntry, McpServerConfig, McpScope, McpServerView, ModelOption, SlashCommandView, Snapshot, TaskSummary, TerminalSummary, JiraIssuePreview, JiraStatus, JiraBoard, JiraTransition, JiraCreateInfo, JiraCreated, SqlInfo, SqlSchema, SqlColumnInfo, SqlIndexInfo, SqlTab, SqlHistoryEntry, SqlCredential, SqlLookup, SqlProcess, SqlTableMeta, SqlReference, SqlColumnHit, SqlSaved, SqlSnippet, SqlValue, UsageReport, SqlTx, QaRunSummary, ChangeDiff, ChatChanges, PrStatus, QaRunDetail } from '../../../shared/types';
 
 export interface DialogueSpec { topic: string; rounds: number; maxWords: number; cwd?: string; permissionMode?: string; participants: { name: string; persona: string; model?: string; chatId?: string }[] }
 export type * from '../../../shared/types';
@@ -69,6 +69,10 @@ export const api = {
   /** The chat goes on from before message `uuid`; `files` restores files first. `text` comes back on the chat's `rewound` event for the composer. */
   rewindConversation: (id: string, uuid: string, files: boolean, text: string) => post<{ ok: true; files: RewindPreview | null }>(`/api/chats/${id}/rewind-conversation`, { uuid, files, text }),
   stopTask: (id: string, taskId: string) => post<{ ok: true }>(`/api/chats/${id}/tasks/${encodeURIComponent(taskId)}/stop`),
+  changes: (id: string, base?: string | null) => j<ChatChanges>(`/api/chats/${id}/changes${base ? `?base=${encodeURIComponent(base)}` : ''}`),
+  changeDiff: (id: string, path: string, base?: string | null) => j<ChangeDiff>(`/api/chats/${id}/changes/file?path=${encodeURIComponent(path)}${base ? `&base=${encodeURIComponent(base)}` : ''}`),
+  pr: (id: string, force = false) => j<PrStatus>(`/api/chats/${id}/pr${force ? '?force=1' : ''}`),
+  prMerge: (id: string, method: 'merge' | 'squash' | 'rebase') => post<PrStatus>(`/api/chats/${id}/pr/merge`, { method }),
   suggestFiles: (id: string, q: string) => j<string[]>(`/api/chats/${id}/files/suggest?q=${encodeURIComponent(q)}`),
   answerQuestions: (id: string, permId: string, answers: Record<string, string>) => post<{ ok: boolean }>(`/api/chats/${id}/permission`, { id: permId, behavior: 'allow', answers }),
   interrupt: (id: string) => post<{ ok: true }>(`/api/chats/${id}/interrupt`),
