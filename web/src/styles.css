@@ -198,6 +198,15 @@ dialog label { display: grid; gap: 4px; margin-bottom: 10px; font-size: 12px; co
 .task-summary p { margin: 0 0 6px; } .task-summary p:last-child { margin: 0; } .task-summary ul { padding-left: 16px; list-style: disc; margin: 2px 0; }
 .task-summary pre { font-size: 11px; white-space: pre-wrap; } .task-summary h1, .task-summary h2, .task-summary h3, .task-summary h4 { font-size: 12px; font-weight: 650; margin: 4px 0 2px; color: var(--fg); }
 .msg.assistant li, .assistant-md li { margin: 2px 0; }
+/* Markdown beyond paragraphs: numbered and nested lists, task checkboxes, quotes, rules, images. */
+.msg.assistant ol, .assistant-md ol { margin: 6px 0; padding-left: 22px; list-style: decimal; }
+.msg.assistant li > ul, .msg.assistant li > ol, .assistant-md li > ul, .assistant-md li > ol { margin: 2px 0; }
+.msg.assistant li > ul, .assistant-md li > ul { list-style: circle; }
+.msg li.task { list-style: none; margin-left: -18px; } .msg li.task input { margin-right: 6px; vertical-align: -1px; accent-color: var(--accent); }
+.msg blockquote { margin: 8px 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--line-strong); color: var(--fg-muted); } .msg blockquote > :last-child { margin-bottom: 0; }
+.msg hr { border: 0; border-top: 1px solid var(--line-strong); margin: 14px 0; }
+.msg del { color: var(--fg-faint); }
+.msg img.md-img { display: block; max-width: 100%; max-height: 420px; margin: 8px 0; border-radius: 10px; border: 1px solid var(--line); }
 .msg.assistant h1, .msg.assistant h2, .msg.assistant h3, .msg.assistant h4, .assistant-md h1, .assistant-md h2, .assistant-md h3, .assistant-md h4 { margin: 14px 0 6px; font-family: var(--font-display); font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; }
 .msg.assistant h1, .assistant-md h1 { font-size: 18px; } .msg.assistant h2, .assistant-md h2 { font-size: 16px; } .msg.assistant h3, .msg.assistant h4, .assistant-md h3, .assistant-md h4 { font-size: 14px; }
 .msg.assistant > :first-child, .msg.assistant p > h1:first-child, .msg.assistant p > h2:first-child, .msg.assistant p > h3:first-child { margin-top: 0; }
@@ -232,6 +241,15 @@ dialog label { display: grid; gap: 4px; margin-bottom: 10px; font-size: 12px; co
 .copy-btn:hover { color: var(--fg); background: var(--hover); }
 .copy-btn.done { color: var(--good); border-color: color-mix(in srgb, var(--good) 50%, transparent); opacity: 1; }
 
+/* Time and copy, floated over a message's top edge on hover. */
+.msg-meta { position: absolute; top: -11px; right: 10px; z-index: 2; display: none; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--fg-faint); font-size: 10.5px; line-height: 1; box-shadow: var(--shadow-sm); white-space: nowrap; }
+.msg:hover > .msg-meta, .msg-meta:focus-within { display: flex; }
+.msg-meta button { display: grid; place-items: center; color: var(--fg-muted); } .msg-meta button:hover { color: var(--fg); }
+.msg.user.dialogue > .msg-meta { top: 2px; }
+/* Find in chat. */
+.find-bar { display: flex; align-items: center; gap: 6px; padding: 6px 18px; border-bottom: 1px solid var(--line); background: var(--surface); }
+::highlight(find-match) { background-color: rgba(240, 184, 74, 0.4); color: inherit; }
+::highlight(find-current) { background-color: #f0b84a; color: #1a1300; }
 /* Tool calls: quiet, one line each, with a rule down the left edge. */
 .msg.tool { border: 0; border-left: 2px solid var(--line-strong); border-radius: 4px 10px 10px 4px; background: color-mix(in srgb, var(--raised) 45%, transparent); padding: 6px 12px; font-size: 12px; line-height: 1.5; color: var(--fg-muted); margin-left: 22px; }
 .msg.tool.group { padding: 0; }

@@ -48,7 +48,7 @@ export async function conversationHistory(sessionId: string, keep = 300): Promis
   for (const m of msgs as any[]) {
     if (m.parent_tool_use_id) continue;
     const c = m.message?.content;
-    const at = 0;
+    const at = Date.parse(m.timestamp) || 0; // the transcript stamps every message; the chat view shows it on hover
     if (m.type === 'user') {
       // The message's id rides on its first event, so an earlier prompt can be rewound to or forked from.
       let uuid: string | undefined = typeof m.uuid === 'string' ? m.uuid : undefined;

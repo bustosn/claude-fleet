@@ -19,7 +19,7 @@ export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const MAX_DIFF_LINES = 80;
 
 /** Lines that changed, with the lines both sides share at the start and end dropped (kept as a little context). */
-function diffLines(oldText: string, newText: string): { k: ' ' | '+' | '-'; text: string }[] {
+export function diffLines(oldText: string, newText: string): { k: ' ' | '+' | '-'; text: string }[] {
   const a = oldText ? oldText.split('\n') : [], b = newText ? newText.split('\n') : [];
   let head = 0; while (head < a.length && head < b.length && a[head] === b[head]) head++;
   let tail = 0; while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;

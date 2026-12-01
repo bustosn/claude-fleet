@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { ArrowRight, Brain, Code2, ExternalLink, FileText, FolderOpen, Mic, MicOff, Paperclip, Pencil, Plug, Send, Square, Terminal as TerminalIcon, X } from 'lucide-react';
+import { ArrowRight, Brain, Eye, Code2, ExternalLink, FileText, FolderOpen, Mic, MicOff, Paperclip, Pencil, Plug, Send, Square, Terminal as TerminalIcon, X } from 'lucide-react';
 import { api, subscribe, type Attachment, type ChatEvent, type FilePreview, type ChatSummary, type ChatStatus, type McpServerView, type MessageOrigin, type ModelOption, type SlashCommandView } from '../lib/api';
 import { rankCommands } from '../lib/commands';
 import { md, esc, fileRefs, csvToMarkdownTable, userTables } from '../lib/markdown';
@@ -19,12 +19,18 @@ import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextare
 import { ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
 import { MessageActions, RewindPicker, useEditLast, type Prompt } from './chat/Rewind';
 import { ForkButton } from './chat/Fork';
+import { MsgMeta } from './chat/MsgMeta';
+import { FindBar, useFind } from './chat/find';
+import { FocusLine, focusItems } from './chat/focus';
+import { useChatKeys } from './chat/keys';
+import { VIEW_MODES, cycleViewMode, useViewMode } from './chat/viewMode';
+import { nearAutoCompact } from './chat/compact';
 
-type Entry =
-  | { k: 'user'; id: number; text: string; origin: MessageOrigin; attachments?: string[]; uuid?: string }
+export type Entry =
+  | { k: 'user'; id: number; text: string; origin: MessageOrigin; attachments?: string[]; uuid?: string; at?: number }
   | { k: 'thinking'; id: number; text: string }
   | ({ k: 'task'; id: number } & TaskEntry)
-  | { k: 'assistant'; id: number; text: string; streaming: boolean }
+  | { k: 'assistant'; id: number; text: string; streaming: boolean; at?: number }
   | { k: 'tool'; id: number; toolId: string; name: string; input: string; description?: string; edit?: EditPreview; result?: { text: string; length: number; isError: boolean } }
   | { k: 'sys'; id: number; text: string; err?: boolean }
   | { k: 'perm'; id: number; permId: string; toolName: string; input: string; suggestions: number; plan?: string; edit?: EditPreview; questions?: AskQuestion[]; answers?: Record<string, string>; always?: boolean; resolved?: 'allow' | 'deny' }
@@ -45,7 +51,7 @@ function apply(state: ChatState, ev: ChatEvent, history: boolean): ChatState {
   let { entries, seq, status, activity, tokens, summary, todos } = state;
   const now = Date.now();
   const thinking = (keepSince = false) => { activity = { kind: 'thinking', since: keepSince && activity ? activity.since : now }; };
-  const push = (e: EntryInput) => { entries = [...entries, { ...e, id: ++seq } as Entry]; };
+  const push = (e: EntryInput) => { entries = [...entries, { ...e, id: ++seq, at: ev.at || undefined } as Entry]; };
   const last = entries[entries.length - 1];
   switch (ev.t) {
     case 'status': status = ev.status; if (status === 'running') { if (!activity) thinking(); } else activity = null; break;
@@ -136,7 +142,11 @@ export function ChatView({ chatId }: { chatId: string }) {
 function ChatPane({ chatId, draft, onRewound }: { chatId: string; draft: string; onRewound: (draft: string) => void }) {
   const [state, dispatch] = useReducer(reducer, { todos: [], entries: [], status: 'starting', summary: null, seq: 0, activity: null, tokens: null });
   const snap = useStore(s => s.snapshot);
+  const rootRef = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
+  const viewMode = useViewMode();
+  const find = useFind(log, state.entries, viewMode);
+  useChatKeys(rootRef, e => { if (find.onKey(e)) return true; if (modKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') { cycleViewMode(); return true; } return false; });
   const stick = useRef(true);
   const [text, setText] = useState(draft);
   useDraft(chatId, text, setText);
@@ -327,7 +337,7 @@ function ChatPane({ chatId, draft, onRewound }: { chatId: string; draft: string;
   };
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col"
+    <div ref={rootRef} className="relative flex min-h-0 flex-1 flex-col"
       onDragEnter={e => { if (!isFileDrag(e) || state.status === 'ended') return; e.preventDefault(); dragDepth.current++; setDragging(true); }}
       onDragOver={e => { if (isFileDrag(e) && state.status !== 'ended') { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
       onDragLeave={e => { if (isFileDrag(e) && --dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false); } }}
@@ -343,6 +353,7 @@ function ChatPane({ chatId, draft, onRewound }: { chatId: string; draft: string;
           </div>
         </div>
         <Status state={state.status} />
+        <button className="btn sm ghost" onClick={cycleViewMode} title={`${VIEW_MODES.find(m => m.value === viewMode)!.hint}. ${MOD}O cycles Normal, Verbose and Focus.`}><Eye size={13} aria-hidden="true" /> {VIEW_MODES.find(m => m.value === viewMode)!.label}</button>
         <button className="btn sm ghost" onClick={rename} title="Rename"><Pencil size={13} aria-hidden="true" /> Rename</button>
         <ForkButton chatId={chatId} disabled={!s?.sessionId} />
         <button className="btn sm ghost" onClick={() => setForward(true)} title="Send text to another live chat"><ArrowRight size={13} aria-hidden="true" /> Send to chat</button>
@@ -353,10 +364,11 @@ function ChatPane({ chatId, draft, onRewound }: { chatId: string; draft: string;
       {s?.dialogueId && <div className="flex items-center gap-2 border-b border-line bg-accent-soft px-4 py-1.5 text-[11px] text-fg-muted">This chat is a participant in a dialogue; Fleet is delivering its turns. Anything you type here goes to it as well.
         <button className="btn sm ghost ml-auto" onClick={() => actions.go({ kind: 'dialogue', id: s.dialogueId! })}>Open the dialogue</button></div>}
 
+      {find.open && <FindBar find={find} onClose={() => { find.close(); composer.current?.focus(); }} />}
       <div ref={log} className="chat-log min-h-0 flex-1 overflow-y-auto" onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }} onClick={openFileLink}>
         <div className="chat-col">
         {state.entries.length === 0 && <div className="msg sys">Say what you need. Replies stream in here, and tool calls show as they run.</div>}
-        {groupTools(state.entries).map(e => e.k === 'group' ? <ToolGroup key={e.id} tools={e.tools} chatId={chatId} /> : <EntryView key={e.id} e={e} chatId={chatId} isFile={isFile} idle={state.status === 'idle'} last={e.k === 'user' && !!e.uuid && e.uuid === prompts[prompts.length - 1]?.uuid} />)}
+        {(viewMode === 'focus' ? focusItems(state.entries.filter(e => !(e.k === 'tool' && OWN_UI.test(e.name)))) : groupTools(state.entries)).map(e => e.k === 'group' ? <ToolGroup key={e.id} tools={e.tools} chatId={chatId} /> : e.k === 'focus' ? <FocusLine key={e.id} tools={e.tools} /> : <EntryView key={e.id} e={e} chatId={chatId} isFile={isFile} idle={state.status === 'idle'} last={e.k === 'user' && !!e.uuid && e.uuid === prompts[prompts.length - 1]?.uuid} />)}
         {state.activity && <ActivityRow activity={state.activity} />}
         </div>
       </div>
@@ -592,10 +604,12 @@ function TokenStrip({ t, running, chatId, ready }: { t: Tokens | null; running: 
   const out = t.turn.output + (running ? Math.round(t.estOut) : 0);
   const pct = t.contextWindow ? Math.round((t.context / t.contextWindow) * 100) : null;
   const level = pct == null ? '' : pct >= 90 ? 'text-crit' : pct >= 70 ? 'text-warn' : '';
+  const near = nearAutoCompact(t.context, t.contextWindow);
   const n = (v: number, cls = '') => <b className={`num text-fg-muted ${cls}`}>{fmtTokens(v)}</b>;
   return (
     <div className="token-strip mono" role="status" aria-live={running ? 'polite' : 'off'} title="Tokens: context is the prompt size at the latest model step; in/out are totals for the turn and the session">
       <ContextPopover chatId={chatId} disabled={!ready}><span>context {n(t.context, level)}{t.contextWindow ? <> of {fmtTokens(t.contextWindow)} <span className={level}>{pct}%</span></> : null}</span></ContextPopover>
+      {near && <span className="text-warn">Auto-compacts soon <button className="btn sm ml-1" disabled={running || !ready} title="Send /compact: summarise the conversation to free up context" onClick={() => api.send(chatId, '/compact').catch(err => actions.toast(err.message, 'error'))}>Compact</button></span>}
       <span>turn {n(read(t.turn))} in, {running && t.estOut > 0 ? '~' : ''}{n(out)} out</span>
       {t.total && <span>session {n(read(t.total))} in, {n(t.total.output)} out{t.cost != null ? `, $${t.cost.toFixed(2)}` : ''}</span>}
     </div>
@@ -617,12 +631,12 @@ function ActivityRow({ activity }: { activity: NonNullable<Activity> }) {
   );
 }
 
-type ToolEntry = Extract<Entry, { k: 'tool' }>;
+export type ToolEntry = Extract<Entry, { k: 'tool' }>;
 type Rendered = Entry | { k: 'group'; id: number; tools: ToolEntry[] };
 
 /** Consecutive tool calls fold into one row, like the terminal does, so the log reads prompt to reply. A lone call stays as it is. */
 /** Tools that have their own UI (the question card, the plan card, the task list), so a row of raw JSON would only repeat them. */
-const OWN_UI = /^(AskUserQuestion|ExitPlanMode|TodoWrite|TaskCreate|TaskUpdate|TaskList|TaskGet)$/;
+export const OWN_UI = /^(AskUserQuestion|ExitPlanMode|TodoWrite|TaskCreate|TaskUpdate|TaskList|TaskGet)$/;
 
 function groupTools(entries: Entry[]): Rendered[] {
   const out: Rendered[] = [];
@@ -639,12 +653,13 @@ function groupTools(entries: Entry[]): Rendered[] {
 const toolLabel = (name: string) => name.replace(/^mcp__fleet__/, 'fleet: ');
 
 function ToolGroup({ tools, chatId }: { tools: ToolEntry[]; chatId: string }) {
+  const verbose = useViewMode() === 'verbose';
   const counts = new Map<string, number>();
   for (const t of tools) counts.set(toolLabel(t.name), (counts.get(toolLabel(t.name)) || 0) + 1);
   const errors = tools.filter(t => t.result?.isError).length;
   const running = tools.filter(t => !t.result).length;
   return (
-    <details className="msg tool group">
+    <details className="msg tool group" open={verbose || undefined}>
       <summary>
         <span className="font-semibold text-info">{tools.length} tool calls</span>
         <span className="text-fg-faint"> · {[...counts].map(([n, c]) => c > 1 ? `${n} ×${c}` : n).join(', ')}</span>
@@ -666,7 +681,8 @@ const PREVIEW_LINES = 6;
 /** One tool call, laid out like the terminal: a shell call shows its description, the command on a `$` line, and the first lines of
  *  output with "… +N lines" to see the rest. Other tools show their one meaningful input and the output the same way. */
 function ToolRow({ e }: { e: ToolEntry }) {
-  const [open, setOpen] = useState(false);
+  const [flip, setFlip] = useState(false);
+  const open = flip !== (useViewMode() === 'verbose'); // verbose starts every output fully shown; the button still collapses one
   const fleet = e.name.startsWith('mcp__fleet__');
   const shell = SHELL_TOOLS.test(e.name);
   const r = e.result;
@@ -691,7 +707,7 @@ function ToolRow({ e }: { e: ToolEntry }) {
             ? <span className="text-[11px] text-fg-faint">(no output)</span>
             : <pre className={`out ${r.isError ? 'text-crit' : ''}`}>{(open ? lines : lines.slice(0, PREVIEW_LINES)).join('\n')}</pre>}
           {(hidden > 0 || cut) && (
-            <button className="mt-0.5 text-[11px] text-fg-faint hover:text-fg" onClick={() => setOpen(o => !o)}>
+            <button className="mt-0.5 text-[11px] text-fg-faint hover:text-fg" onClick={() => setFlip(f => !f)}>
               {hidden > 0 ? (open ? 'show less' : `… +${hidden} lines`) : ''}{cut ? `${hidden > 0 ? ' · ' : ''}output cut at ${r.text.length} of ${r.length} chars` : ''}
             </button>
           )}
@@ -745,20 +761,22 @@ function EntryView({ e, chatId, isFile, idle = false, last = false }: { e: Entry
       const o = e.origin;
       const label = o?.kind === 'manual' ? 'forwarded from' : o?.kind === 'dialogue' ? 'dialogue · relayed from' : 'from';
       const tableHtml = userTables(e.text);
-      return <div className={`msg user ${o ? o.kind : ''}`}>{o && <span className="origin">{label} {o.fromTitle || o.fromChatId}{o.askId ? ` (ask ${o.askId})` : ''}</span>}{tableHtml ? <span dangerouslySetInnerHTML={{ __html: tableHtml }} /> : e.text}
+      return <div className={`msg user ${o ? o.kind : ''}`}><MsgMeta at={e.at} text={e.text} />{o && <span className="origin">{label} {o.fromTitle || o.fromChatId}{o.askId ? ` (ask ${o.askId})` : ''}</span>}{tableHtml ? <span dangerouslySetInnerHTML={{ __html: tableHtml }} /> : e.text}
         {e.attachments?.length ? <span className={`flex flex-wrap gap-1 ${e.text ? 'mt-1.5' : ''}`}>{e.attachments.map((n, i) => <span key={i} className="inline-flex items-center gap-1 rounded bg-surface/60 px-1.5 text-[11px] text-fg-muted"><Paperclip size={10} aria-hidden="true" />{n}</span>)}</span> : null}
         {e.uuid && !o && <MessageActions chatId={chatId} prompt={{ uuid: e.uuid, text: e.text }} idle={idle} last={last} />}</div>;
     }
-    case 'thinking': return (
-      <details className="msg thinking"><summary><Brain size={12} aria-hidden="true" /> Thinking</summary><div className="thinking-text">{e.text}</div></details>
-    );
+    case 'thinking': return <ThinkingRow text={e.text} />;
     case 'task': return <TaskRow t={e} chatId={chatId} />;
-    case 'assistant': return <div className={`msg assistant ${e.streaming ? 'opacity-90' : ''}`} dangerouslySetInnerHTML={{ __html: md(e.text, isFile) }} />;
+    case 'assistant': return <div className={`msg assistant ${e.streaming ? 'opacity-90' : ''}`}>{!e.streaming && <MsgMeta at={e.at} text={e.text} />}<div className="contents" dangerouslySetInnerHTML={{ __html: md(e.text, isFile, p => api.fileRawUrl(chatId, p)) }} /></div>;
     case 'tool': return <ToolRow e={e} />;
     case 'shell': return <ShellRow e={e} chatId={chatId} />;
     case 'sys': return <div className={`msg sys ${e.err ? 'err' : ''}`}>{e.text}</div>;
     case 'perm': return e.questions?.length ? <QuestionCard e={e} chatId={chatId} /> : <PermissionCard e={e} chatId={chatId} />;
   }
+}
+
+function ThinkingRow({ text }: { text: string }) {
+  return <details className="msg thinking" open={useViewMode() === 'verbose' || undefined}><summary><Brain size={12} aria-hidden="true" /> Thinking</summary><div className="thinking-text">{text}</div></details>;
 }
 
 const OTHER = '__other__';
