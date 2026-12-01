@@ -2,7 +2,8 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { query, type SDKUserMessage, type Query } from '@anthropic-ai/claude-agent-sdk';
+import { query, forkSession, getSessionMessages, type SDKUserMessage, type Query } from '@anthropic-ai/claude-agent-sdk';
+import { beforePrompt, turnEnd } from './rewind.js';
 import { createFleetServer, FLEET_TOOL_NAMES } from './fleetTools.js';
 import { QA_BUILTIN_TOOLS, qaToolNames, type QaChatInfo, type QaToolSink } from './qa/tools.js';
 import { summarizeInput, editPreview, todoList, cut } from './sources/conversations.js';
@@ -72,6 +73,13 @@ export class ChatManager extends EventEmitter {
     this.chats.set(chat.id, chat);
     if (lazy) chat.sleep(); else chat.start();
     return chat;
+  }
+
+  /** Fork: a new chat on a copy of a conversation, all of it or up to the end of the turn holding `uuid`. The original is not touched. */
+  async fork(sessionId: string, { cwd, uuid, model, permissionMode, title }: { cwd: string; uuid?: string; model?: string; permissionMode?: string; title: string }): Promise<Chat> {
+    const upToMessageId = uuid ? turnEnd(await getSessionMessages(sessionId, { includeSystemMessages: true }), uuid) : undefined;
+    const { sessionId: copy } = await forkSession(sessionId, { upToMessageId, title: `${title} (fork)` });
+    return this.open({ sessionId: copy, cwd, model, permissionMode });
   }
 
   // Reopened chats come back asleep (no Claude process) and wake on first use, so a restart does not boot every saved chat, and its MCP servers, at once.
@@ -150,8 +158,6 @@ export class Chat extends EventEmitter {
   private models: import('@anthropic-ai/claude-agent-sdk').ModelInfo[] = [];
   private shell: ShellRunner | null = null;
   effort: string | null = null; fast = false;
-  /** Ids given to the messages sent in this process, so files can be rewound to before one. */
-  private userUuids = new Set<string>();
 
   constructor(mgr: ChatManager, opts: { sessionId: string | null; cwd: string; model: string; fork: boolean; permissionMode: string; id?: string }) {
     super();
@@ -216,7 +222,7 @@ export class Chat extends EventEmitter {
     if (files.length) body = `${body}\n\nAttached file${files.length > 1 ? 's' : ''}:\n${files.map(f => `- ${f}`).join('\n')}`.trim();
     const content = images.length ? [...images, ...(body ? [{ type: 'text', text: body }] : [])] : body;
     this.turn = zeroUsage(); this.stepOutput = 0; // a new turn starts with this message
-    const uuid = randomUUID(); this.userUuids.add(uuid);
+    const uuid = randomUUID(); // the transcript keeps it, so files and the conversation can be rewound to before this message
     this.inbox.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, uuid } as SDKUserMessage);
     this.emitEvent({ t: 'user', text, origin: origin || null, uuid, ...(attachments.length ? { attachments: attachments.map(a => a.name) } : {}) });
     this.turnText = '';
@@ -342,13 +348,39 @@ export class Chat extends EventEmitter {
     return { total: u.totalTokens, max: u.maxTokens, percentage: u.percentage, model: u.model,
       categories: u.categories.map(c => ({ name: c.name, tokens: c.tokens, kind: c.kind, color: c.color })), memoryFiles: u.memoryFiles.map(m => ({ path: m.path, tokens: m.tokens })) };
   }
-  /** Files back to how they were before a message of this chat. Conversation history is not rewound; only files on disk. */
+  /** Files back to how they were before a message of this chat. Conversation history is not rewound; only files on disk.
+   *  The process says when it holds no checkpoint for the message (sent before a conversation rewind, or by a CLI without checkpointing). */
   async rewind(uuid: string, dryRun: boolean): Promise<RewindPreview> {
     this.wake();
     if (this.status === 'ended' || !this.q) throw new Error('chat is not running');
-    if (!this.userUuids.has(uuid)) throw new Error('that message was not sent in this chat run');
     const r = await this.q.rewindFiles(uuid, { dryRun });
     return { canRewind: r.canRewind, error: r.error, files: r.filesChanged || [], insertions: r.insertions || 0, deletions: r.deletions || 0 };
+  }
+  /** Rewind and retry: the chat goes on from just before a message you sent, on a new transcript cut there (a copy; the old one stays on disk).
+   *  With `files`, files go back first, while this process still holds their checkpoints. `text` rides on the `rewound` event, for the composer. */
+  async rewindConversation(uuid: string, files: boolean, text: string): Promise<{ previous: string; files: RewindPreview | null }> {
+    this.wake();
+    if (this.status !== 'idle' || this.pending.size || !this.q) throw new Error('rewind only works while the chat is idle');
+    const sid = this.sessionId; if (!sid) throw new Error('nothing to rewind yet');
+    const at = beforePrompt(await getSessionMessages(sid, { includeSystemMessages: true }), uuid);
+    let restored: RewindPreview | null = null;
+    if (files) { restored = await this.rewind(uuid, false); if (!restored.canRewind) throw new Error(restored.error || 'files could not be restored'); }
+    const title = this.title;
+    const next = at ? (await forkSession(sid, { upToMessageId: at, title })).sessionId : null;
+    if (!next) this.firstText = '';
+    this.restart(next);
+    this.emitEvent({ t: 'rewound', text }, false);
+    return { previous: sid, files: restored };
+  }
+  /** A new process on another transcript (or none), same chat id and tab. The old process is closed without ending the chat. */
+  private restart(resumeId: string | null) {
+    const old = this.q; this.q = null;
+    this.inbox.close(); this.abort.abort(); try { old?.close(); } catch {}
+    this.inbox = new Inbox(); this.abort = new AbortController();
+    this.resumeId = resumeId; this.sessionId = resumeId; this.fork = false;
+    this.events = []; this.background = []; this.board.clear(); this.creating.clear(); this.tasks.clear(); this.turnText = '';
+    this.turn = zeroUsage(); this.context = 0; this.total = null;
+    this.start();
   }
   async stopTask(taskId: string) { if (!this.q) throw new Error('chat is not running'); await this.q.stopTask(taskId); }
   async interrupt() { try { await this.q?.interrupt(); } catch (e: any) { this.emitEvent({ t: 'error', message: String(e.message || e) }); } }
@@ -399,9 +431,10 @@ export class Chat extends EventEmitter {
     const extraArgs = cliExtraArgs(this.mgr.config, !!this.qa);
     if (extraArgs) opts.extraArgs = extraArgs;
     if (this.resumeId) { opts.resume = this.resumeId; if (this.fork) opts.forkSession = true; }
-    this.q = query({ prompt: this.inbox, options: opts });
+    const q = this.q = query({ prompt: this.inbox, options: opts });
     this.setStatus('idle');
-    this.pump().catch(err => { this.error = String(err.message || err); this.emitEvent({ t: 'error', message: this.error! }); this.setStatus('ended'); });
+    // A process replaced by restart() winds down on its own; only the current one ends the chat.
+    this.pump(q).catch(err => { if (this.q !== q) return; this.error = String(err.message || err); this.emitEvent({ t: 'error', message: this.error! }); this.setStatus('ended'); });
   }
 
   /** The task list the model keeps for itself. Older tools send the whole list (TodoWrite); newer ones create and update items by id
@@ -457,8 +490,9 @@ export class Chat extends EventEmitter {
     this.mgr.emit('change');
   }
 
-  private async pump() {
-    for await (const m of this.q!) {
+  private async pump(q: Query) {
+    for await (const m of q) {
+      if (this.q !== q) return;
       const msg = m as any;
       if (msg.parent_tool_use_id) continue; // subagent traffic stays out of the main thread view
       switch (msg.type) {
@@ -533,6 +567,6 @@ export class Chat extends EventEmitter {
           break;
       }
     }
-    this.setStatus('ended');
+    if (this.q === q) this.setStatus('ended');
   }
 }

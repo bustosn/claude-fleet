@@ -10,13 +10,15 @@ import { MOD, isMac, modKey } from '../lib/platform';
 import { ForwardDialog } from '../components/SidebarDialogs';
 import { AttachmentChips, MAX_ATTACHMENT, clipboardImages, fmtBytes, readAttachment, toSend, type Pending } from '../components/Attachments';
 import type { AskQuestion, EditPreview, TodoItem, TokenUsage } from '../../../shared/types';
-import { useDraft } from './chat/draft';
+import { saveDraft, useDraft } from './chat/draft';
 import { useDictation } from './chat/dictation';
 import { chord, openHeaderMenu } from './chat/shortcuts';
 import { QueuedChips, useSendQueue } from './chat/queue';
 import { PromptSearch, chatHistory, recordPrompt, usePromptHistory } from './chat/history';
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
-import { ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, RewindButton, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
+import { ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
+import { MessageActions, RewindPicker, useEditLast, type Prompt } from './chat/Rewind';
+import { ForkButton } from './chat/Fork';
 
 type Entry =
   | { k: 'user'; id: number; text: string; origin: MessageOrigin; attachments?: string[]; uuid?: string }
@@ -125,12 +127,18 @@ function reducer(state: ChatState, a: Action): ChatState {
   }
 }
 
+/** A conversation rewind starts the view over on the cut transcript, with the rewound message's text back in the composer. */
 export function ChatView({ chatId }: { chatId: string }) {
+  const [run, setRun] = useState({ n: 0, draft: '' });
+  return <ChatPane key={run.n} chatId={chatId} draft={run.draft} onRewound={draft => { saveDraft(chatId, draft); setRun(r => ({ n: r.n + 1, draft })); }} />;
+}
+
+function ChatPane({ chatId, draft, onRewound }: { chatId: string; draft: string; onRewound: (draft: string) => void }) {
   const [state, dispatch] = useReducer(reducer, { todos: [], entries: [], status: 'starting', summary: null, seq: 0, activity: null, tokens: null });
   const snap = useStore(s => s.snapshot);
   const log = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  const [text, setText] = useState('');
+  const [text, setText] = useState(draft);
   useDraft(chatId, text, setText);
   const dict = useDictation(text, setText);
   const [forward, setForward] = useState(false);
@@ -138,6 +146,8 @@ export function ChatView({ chatId }: { chatId: string }) {
   const [cmdIndex, setCmdIndex] = useState(0);
   const [cmdDismissed, setCmdDismissed] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const lastEsc = useRef(0);
   const composer = useRef<CodeTextareaHandle>(null);
   const [attachments, setAttachments] = useState<Pending[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -231,6 +241,8 @@ export function ChatView({ chatId }: { chatId: string }) {
     if (e.key === 'Escape' && state.status === 'running' && e.currentTarget.dataset.code !== 'true') { e.preventDefault(); stop(); return; }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.code === 'KeyR') { e.preventDefault(); setSearching(true); return; }
     if (hist.onKey(e, text, setText)) return;
+    // Esc Esc on an empty, idle composer: pick an earlier message to rewind to.
+    if (e.key === 'Escape' && !text && state.status === 'idle') { e.preventDefault(); if (Date.now() - lastEsc.current < 500) { lastEsc.current = 0; setPicking(true); } else lastEsc.current = Date.now(); return; }
     // Inside a ``` block Enter is a new line; Ctrl+Enter sends from there.
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && (e.ctrlKey || e.metaKey || e.currentTarget.dataset.code !== 'true')) { e.preventDefault(); send(); }
   };
@@ -249,6 +261,7 @@ export function ChatView({ chatId }: { chatId: string }) {
         if (cancelled) return;
         off = subscribe<ChatEvent | ChatSummary>(`/api/chats/${chatId}/events`, (data, event) => {
           if (event === 'chat') dispatch({ type: 'summary', summary: data as ChatSummary });
+          else if ((data as ChatEvent).t === 'rewound') onRewound((data as Extract<ChatEvent, { t: 'rewound' }>).text);
           else dispatch({ type: 'event', ev: data as ChatEvent });
         });
       } catch (e: any) { dispatch({ type: 'sys', text: `Could not open chat: ${e.message}`, err: true }); }
@@ -258,6 +271,8 @@ export function ChatView({ chatId }: { chatId: string }) {
 
   useEffect(() => { if (stick.current && log.current) log.current.scrollTop = log.current.scrollHeight; }, [state.entries, state.activity]);
 
+  const prompts: Prompt[] = state.entries.flatMap(e => e.k === 'user' && e.uuid && !e.origin ? [{ uuid: e.uuid, text: e.text }] : []);
+  useEditLast(chatId, prompts, state.status === 'idle');
   const title = snap?.conversations.find(c => c.sessionId === state.summary?.sessionId)?.title || state.summary?.title || 'Chat';
   const s = state.summary;
 
@@ -329,6 +344,7 @@ export function ChatView({ chatId }: { chatId: string }) {
         </div>
         <Status state={state.status} />
         <button className="btn sm ghost" onClick={rename} title="Rename"><Pencil size={13} aria-hidden="true" /> Rename</button>
+        <ForkButton chatId={chatId} disabled={!s?.sessionId} />
         <button className="btn sm ghost" onClick={() => setForward(true)} title="Send text to another live chat"><ArrowRight size={13} aria-hidden="true" /> Send to chat</button>
         <button className="btn sm ghost" disabled={state.status !== 'running'} onClick={stop} title="Interrupt the current turn (Esc in the message box)"><Square size={12} aria-hidden="true" /> Stop</button>
         <button className="btn sm ghost" onClick={() => api.endChat(chatId).then(() => actions.toast('Chat ended'))} title="End this chat process"><X size={13} aria-hidden="true" /> End</button>
@@ -340,7 +356,7 @@ export function ChatView({ chatId }: { chatId: string }) {
       <div ref={log} className="chat-log min-h-0 flex-1 overflow-y-auto" onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }} onClick={openFileLink}>
         <div className="chat-col">
         {state.entries.length === 0 && <div className="msg sys">Say what you need. Replies stream in here, and tool calls show as they run.</div>}
-        {groupTools(state.entries).map(e => e.k === 'group' ? <ToolGroup key={e.id} tools={e.tools} chatId={chatId} /> : <EntryView key={e.id} e={e} chatId={chatId} isFile={isFile} canRewind={state.status === 'idle'} />)}
+        {groupTools(state.entries).map(e => e.k === 'group' ? <ToolGroup key={e.id} tools={e.tools} chatId={chatId} /> : <EntryView key={e.id} e={e} chatId={chatId} isFile={isFile} idle={state.status === 'idle'} last={e.k === 'user' && !!e.uuid && e.uuid === prompts[prompts.length - 1]?.uuid} />)}
         {state.activity && <ActivityRow activity={state.activity} />}
         </div>
       </div>
@@ -377,6 +393,7 @@ export function ChatView({ chatId }: { chatId: string }) {
       </form>
 
       {viewing && <FileViewer key={`${viewing.path}:${viewing.line}`} chatId={chatId} path={viewing.path} line={viewing.line} onClose={() => setViewing(null)} />}
+      {picking && <RewindPicker chatId={chatId} prompts={prompts} onClose={() => { setPicking(false); composer.current?.focus(); }} />}
       {forward && <ForwardDialog fromChatId={chatId} text={[...state.entries].reverse().find(e => e.k === 'assistant')?.text || ''} onClose={() => setForward(false)} />}
     </div>
   );
@@ -722,7 +739,7 @@ function ShellRow({ e, chatId }: { e: Extract<Entry, { k: 'shell' }>; chatId: st
   );
 }
 
-function EntryView({ e, chatId, isFile, canRewind = false }: { e: Entry; chatId: string; isFile?: (path: string) => boolean; canRewind?: boolean }) {
+function EntryView({ e, chatId, isFile, idle = false, last = false }: { e: Entry; chatId: string; isFile?: (path: string) => boolean; idle?: boolean; last?: boolean }) {
   switch (e.k) {
     case 'user': {
       const o = e.origin;
@@ -730,7 +747,7 @@ function EntryView({ e, chatId, isFile, canRewind = false }: { e: Entry; chatId:
       const tableHtml = userTables(e.text);
       return <div className={`msg user ${o ? o.kind : ''}`}>{o && <span className="origin">{label} {o.fromTitle || o.fromChatId}{o.askId ? ` (ask ${o.askId})` : ''}</span>}{tableHtml ? <span dangerouslySetInnerHTML={{ __html: tableHtml }} /> : e.text}
         {e.attachments?.length ? <span className={`flex flex-wrap gap-1 ${e.text ? 'mt-1.5' : ''}`}>{e.attachments.map((n, i) => <span key={i} className="inline-flex items-center gap-1 rounded bg-surface/60 px-1.5 text-[11px] text-fg-muted"><Paperclip size={10} aria-hidden="true" />{n}</span>)}</span> : null}
-        {e.uuid && !o && <RewindButton chatId={chatId} uuid={e.uuid} disabled={!canRewind} />}</div>;
+        {e.uuid && !o && <MessageActions chatId={chatId} prompt={{ uuid: e.uuid, text: e.text }} idle={idle} last={last} />}</div>;
     }
     case 'thinking': return (
       <details className="msg thinking"><summary><Brain size={12} aria-hidden="true" /> Thinking</summary><div className="thinking-text">{e.text}</div></details>

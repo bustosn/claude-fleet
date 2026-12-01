@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 const key = (chatId: string) => `fleet.draft.${chatId}`;
 
 export function loadDraft(chatId: string): string { try { return localStorage.getItem(key(chatId)) || ''; } catch { return ''; } }
-function saveDraft(chatId: string, text: string) {
+export function saveDraft(chatId: string, text: string) {
   try { if (text) localStorage.setItem(key(chatId), text); else localStorage.removeItem(key(chatId)); } catch { /* storage blocked or full: the draft just does not survive */ }
 }
 

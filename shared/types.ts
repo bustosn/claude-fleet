@@ -204,6 +204,8 @@ export type ChatEvent =
   | { t: 'model'; model: string; at: number }
   /** `attachments` names what came with the message: pasted or dropped images and files. */
   | { t: 'user'; text: string; origin: MessageOrigin; attachments?: string[]; uuid?: string; at: number }
+  /** The conversation went back to before a message (rewind and retry): the view reloads, with `text` back in the composer. */
+  | { t: 'rewound'; text: string; at: number }
   | { t: 'delta'; text: string; at: number }
   | { t: 'tool_start'; name: string; at: number }
   | { t: 'thinking'; at: number }
