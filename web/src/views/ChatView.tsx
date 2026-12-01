@@ -371,6 +371,8 @@ function FileViewer({ chatId, path, line, onClose }: { chatId: string; path: str
   const [err, setErr] = useState<string | null>(null);
   const isMd = /\.(md|markdown)$/i.test(path);
   const [raw, setRaw] = useState(!isMd || line != null);
+  const isWeb = /\.(html?|svg)$/i.test(path);
+  const [page, setPage] = useState(0); // 0 = off; the number rises on each reload so the frame fetches again
   useEffect(() => { ref.current?.showModal(); api.file(chatId, path).then(setF).catch(e => setErr(e.message)); }, [chatId, path]);
   useEffect(() => { ref.current?.querySelector('[data-hl]')?.scrollIntoView({ block: 'center' }); }, [f, raw]);
   const open = (how: 'editor' | 'default' | 'reveal') =>
@@ -386,6 +388,10 @@ function FileViewer({ chatId, path, line, onClose }: { chatId: string; path: str
           <div className="truncate text-[13px] font-semibold">{f?.name || path.split(/[\\/]/).pop()}{line ? <span className="font-normal text-fg-faint">, line {line}</span> : null}</div>
           <div className="truncate text-[11px] text-fg-faint mono" title={f?.abs}>{f?.abs || path}{f ? ` · ${fmtBytes(f.size)}` : ''}</div>
         </div>
+        {isWeb && f && (f.kind === 'text' || f.kind === 'image') && <>
+          {page > 0 && <button className="btn sm ghost" onClick={() => setPage(p => p + 1)} title="Reload the page">Reload</button>}
+          <button className="btn sm ghost" onClick={() => setPage(p => p ? 0 : 1)} title="Run the page in a sandbox: scripts work, but it cannot reach the network or Fleet">{page ? 'Source' : 'Preview'}</button>
+        </>}
         {isMd && f?.kind === 'text' && <button className="btn sm ghost" onClick={() => setRaw(r => !r)}>{raw ? 'Rendered' : 'Source'}</button>}
         {f?.editor && <button className="btn sm" onClick={() => open('editor')} title={`Open in VS Code${line ? ` at line ${line}` : ''}`}><Code2 size={13} aria-hidden="true" /> VS Code</button>}
         <button className="btn sm" disabled={!f || f.runnable} onClick={() => open('default')} title={f?.runnable ? 'This would run the file, not open it' : 'Open with the default app'}><ExternalLink size={13} aria-hidden="true" /> Open</button>
@@ -395,6 +401,7 @@ function FileViewer({ chatId, path, line, onClose }: { chatId: string; path: str
       <div className="min-h-0 flex-1 overflow-auto">
         {err ? <div className="p-4 text-[12px] text-crit">{err}</div>
           : !f ? <div className="p-4 text-[12px] text-fg-faint">Loading…</div>
+          : page > 0 && isWeb ? <iframe key={page} src={api.filePageUrl(chatId, f.abs, page)} sandbox="allow-scripts" referrerPolicy="no-referrer" title={`Preview of ${f.name}`} className="h-full w-full border-0 bg-white" />
           : f.kind === 'image' ? <div className="grid h-full place-items-center p-4"><img src={api.fileRawUrl(chatId, path)} alt={f.name} className="max-h-full max-w-full object-contain" /></div>
           : f.kind === 'binary' ? <div className="p-4 text-[12px] text-fg-muted">Binary file; no preview. Open it with one of the buttons above.</div>
           : f.kind === 'too-large' ? <div className="p-4 text-[12px] text-fg-muted">Too large to preview ({fmtBytes(f.size)}). Open it with one of the buttons above.</div>

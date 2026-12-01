@@ -96,6 +96,24 @@ export function rawImage(cwd: string, p: string): { abs: string; type: string } 
   return { abs, type };
 }
 
+/** What a previewed page may load from beside it. Anything else is refused, so a page cannot read arbitrary files by guessing names. */
+const PAGE_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.map': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.ico': 'image/x-icon', '.bmp': 'image/bmp',
+  '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav',
+};
+/** Scripts run, but the sandbox (no same-origin) gives the page an opaque origin and the CSP allows no network: it can only use files served by this route. */
+export const PAGE_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts";
+
+/** A file for the HTML/SVG preview frame, or a sibling it names. `p` is the path as served: absolute, or relative to the chat's folder. */
+export function previewAsset(cwd: string, p: string): { abs: string; type: string } {
+  const abs = resolvePath(cwd, p);
+  const type = PAGE_TYPES[path.extname(abs).toLowerCase()];
+  if (!type || !fs.statSync(abs).isFile()) throw new Error('not a previewable file');
+  return { abs, type };
+}
+
 const detached = (cmd: string, args: string[]) => spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: false }).on('error', () => {}).unref();
 /** Hands a URL or file to the OS, never through a shell, so nothing in a file name is parsed as a command. */
 function shellOpen(target: string) {

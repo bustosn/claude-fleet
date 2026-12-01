@@ -21,7 +21,7 @@ import { SavedQueries, Snippets, defaultSnippets } from './sqlSaved.js';
 import { usageReport } from './usage.js';
 import { conversationHistory, exportMarkdown } from './sources/conversations.js';
 import { listMcpConfig, putMcpConfig, removeMcpConfig } from './mcpConfig.js';
-import { openFile, openFolder, preview, rawImage, statRefs, suggestFiles } from './files.js';
+import { PAGE_CSP, openFile, openFolder, preview, previewAsset, rawImage, statRefs, suggestFiles } from './files.js';
 import { ConflictError, Ide } from './ide.js';
 import { grep } from './ideGrep.js';
 import * as git from './ideGit.js';
@@ -288,6 +288,16 @@ app.get('/api/chats/:id/file/raw', (req, res) => {
   try {
     const { abs, type } = rawImage(c.cwd, String(req.query.path || ''));
     res.set({ 'Content-Type': type, 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", 'X-Content-Type-Options': 'nosniff' }).sendFile(abs);
+  } catch { res.status(404).end(); }
+});
+// HTML and SVG the chat wrote, for the viewer's sandboxed frame. The path is in the URL (not the query) so the page's relative links reach its sibling files.
+app.get('/api/chats/:id/page/*', (req, res) => {
+  const c = chats.get(req.params.id); if (!c) return res.status(404).end();
+  try {
+    let p = String((req.params as any)[0] || ''); // Express has already decoded it
+    if (!/^[a-zA-Z]:\//.test(p) && !p.startsWith('/')) p = `/${p}`; // POSIX absolute paths lose their first slash in the URL
+    const { abs, type } = previewAsset(c.cwd, p);
+    res.set({ 'Content-Type': type, 'Content-Security-Policy': PAGE_CSP, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).sendFile(abs);
   } catch { res.status(404).end(); }
 });
 app.post('/api/chats/:id/file/open', (req, res) => {

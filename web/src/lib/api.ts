@@ -40,6 +40,8 @@ export const api = {
   commands: (id: string) => j<SlashCommandView[]>(`/api/chats/${id}/commands`),
   resolveFiles: (id: string, paths: string[]) => post<FileRef[]>(`/api/chats/${id}/files/resolve`, { paths }),
   file: (id: string, path: string) => j<FilePreview>(`/api/chats/${id}/file?path=${encodeURIComponent(path)}`),
+  /** The HTML/SVG preview frame's address. The file's absolute path is in the URL so relative links in the page resolve to its neighbors. */
+  filePageUrl: (id: string, abs: string, nonce = 0) => `/api/chats/${id}/page/${abs.replace(/\\/g, '/').replace(/^\//, '').split('/').map(encodeURIComponent).join('/')}${nonce ? `?r=${nonce}` : ''}`,
   fileRawUrl: (id: string, path: string) => `/api/chats/${id}/file/raw?path=${encodeURIComponent(path)}`,
   openFile: (id: string, path: string, how: 'editor' | 'default' | 'reveal', line?: number) => post<{ ok: true }>(`/api/chats/${id}/file/open`, { path, how, line }),
   models: (id: string) => j<ModelOption[]>(`/api/chats/${id}/models`),
