@@ -18,7 +18,7 @@ import { chord, openHeaderMenu } from './chat/shortcuts';
 import { QueuedChips, useSendQueue } from './chat/queue';
 import { PromptSearch, chatHistory, recordPrompt, usePromptHistory } from './chat/history';
 import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextarea';
-import { ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
+import { ALL_MODES, ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
 import { MessageActions, RewindPicker, useEditLast, type Prompt } from './chat/Rewind';
 import { ForkButton } from './chat/Fork';
 import { MsgMeta } from './chat/MsgMeta';
@@ -27,6 +27,10 @@ import { FocusLine, focusItems } from './chat/focus';
 import { useChatKeys } from './chat/keys';
 import { VIEW_MODES, cycleViewMode, useViewMode } from './chat/viewMode';
 import { nearAutoCompact } from './chat/compact';
+import { ModeMenu } from '../components/ModePicker';
+import { McpManager } from '../components/McpManager';
+import { SuggestionChips } from '../components/SuggestionChips';
+import { useComposerInsert } from '../lib/composerInsert';
 
 export type Entry =
   | { k: 'user'; id: number; text: string; origin: MessageOrigin; attachments?: string[]; uuid?: string; at?: number }
@@ -109,7 +113,7 @@ function apply(state: ChatState, ev: ChatEvent, history: boolean): ChatState {
     case 'model': push({ k: 'sys', text: `model set to ${ev.model}` }); if (summary) summary = { ...summary, model: ev.model }; break;
     case 'todos': todos = ev.todos; break;
     case 'background': if (summary) summary = { ...summary, background: ev.tasks }; break;
-    case 'mode': push({ k: 'sys', text: `permission mode: ${MODES.find(m => m.value === ev.mode)?.label || ev.mode}` }); if (summary) summary = { ...summary, permissionMode: ev.mode }; break;
+    case 'mode': push({ k: 'sys', text: `permission mode: ${ALL_MODES.find(m => m.value === ev.mode)?.label || ev.mode}` }); if (summary) summary = { ...summary, permissionMode: ev.mode }; break;
     case 'task': {
       const { t: _t, at: _at, ...rest } = ev;
       if (entries.some(e => e.k === 'task' && e.taskId === ev.taskId)) entries = entries.map(e => e.k === 'task' && e.taskId === ev.taskId ? { ...e, ...rest } : e);
@@ -182,6 +186,8 @@ function ChatPane({ chatId, draft, onRewound }: { chatId: string; draft: string;
     const read = await Promise.all(files.filter(f => f.size <= MAX_ATTACHMENT).map(readAttachment));
     if (read.length) setAttachments(a => [...a, ...read]);
   };
+  // Text and files other parts of Fleet hand to this chat's message box (suggestion chips, the terminal pane's selection, screenshots).
+  useComposerInsert(chatId, d => { if (d.text) { setText(t => t && !t.endsWith('\n') ? `${t}\n${d.text}` : (t || '') + d.text); composer.current?.focus(); } if (d.files?.length) attach(d.files); });
   // Alt+V (Option+V on a Mac), as in Claude Code. The browser asks once for clipboard access; Ctrl+V / Cmd+V needs no permission and works too.
   const pasteImage = async () => {
     try {
@@ -378,6 +384,7 @@ function ChatPane({ chatId, draft, onRewound }: { chatId: string; draft: string;
       {s && s.background.length > 0 && <BackgroundBar tasks={s.background} chatId={chatId} />}
       {state.todos.length > 0 && <TodoPanel todos={state.todos} />}
       <TokenStrip t={state.tokens} running={state.status === 'running'} chatId={chatId} ready={initDone && state.status !== 'ended'} />
+      {s && <SuggestionChips chat={s} />}
       <form className="composer" onSubmit={send}>
         {atOpen && !menuOpen && <FileMenu matches={atItems} index={Math.min(atIndex, atItems.length - 1)} onPick={pickFile} onHover={setAtIndex} />}
         {menuOpen && <CommandMenu matches={matches} index={Math.min(cmdIndex, matches.length - 1)} onPick={pickCommand} onHover={setCmdIndex} />}
@@ -425,6 +432,8 @@ function FileViewer({ chatId, path, line, onClose }: { chatId: string; path: str
   const [err, setErr] = useState<string | null>(null);
   const isMd = /\.(md|markdown)$/i.test(path);
   const [raw, setRaw] = useState(!isMd || line != null);
+  const isWeb = /\.(html?|svg)$/i.test(path);
+  const [page, setPage] = useState(0); // 0 = off; the number rises on each reload so the frame fetches again
   useEffect(() => { ref.current?.showModal(); api.file(chatId, path).then(setF).catch(e => setErr(e.message)); }, [chatId, path]);
   useEffect(() => { ref.current?.querySelector('[data-hl]')?.scrollIntoView({ block: 'center' }); }, [f, raw]);
   const open = (how: 'editor' | 'default' | 'reveal') =>
@@ -440,6 +449,10 @@ function FileViewer({ chatId, path, line, onClose }: { chatId: string; path: str
           <div className="truncate text-[13px] font-semibold">{f?.name || path.split(/[\\/]/).pop()}{line ? <span className="font-normal text-fg-faint">, line {line}</span> : null}</div>
           <div className="truncate text-[11px] text-fg-faint mono" title={f?.abs}>{f?.abs || path}{f ? ` · ${fmtBytes(f.size)}` : ''}</div>
         </div>
+        {isWeb && f && (f.kind === 'text' || f.kind === 'image') && <>
+          {page > 0 && <button className="btn sm ghost" onClick={() => setPage(p => p + 1)} title="Reload the page">Reload</button>}
+          <button className="btn sm ghost" onClick={() => setPage(p => p ? 0 : 1)} title="Run the page in a sandbox: scripts work, but it cannot reach the network or Fleet">{page ? 'Source' : 'Preview'}</button>
+        </>}
         {isMd && f?.kind === 'text' && <button className="btn sm ghost" onClick={() => setRaw(r => !r)}>{raw ? 'Rendered' : 'Source'}</button>}
         {f?.editor && <button className="btn sm" onClick={() => open('editor')} title={`Open in VS Code${line ? ` at line ${line}` : ''}`}><Code2 size={13} aria-hidden="true" /> VS Code</button>}
         <button className="btn sm" disabled={!f || f.runnable} onClick={() => open('default')} title={f?.runnable ? 'This would run the file, not open it' : 'Open with the default app'}><ExternalLink size={13} aria-hidden="true" /> Open</button>
@@ -449,6 +462,7 @@ function FileViewer({ chatId, path, line, onClose }: { chatId: string; path: str
       <div className="min-h-0 flex-1 overflow-auto">
         {err ? <div className="p-4 text-[12px] text-crit">{err}</div>
           : !f ? <div className="p-4 text-[12px] text-fg-faint">Loading…</div>
+          : page > 0 && isWeb ? <iframe key={page} src={api.filePageUrl(chatId, f.abs, page)} sandbox="allow-scripts" referrerPolicy="no-referrer" title={`Preview of ${f.name}`} className="h-full w-full border-0 bg-white" />
           : f.kind === 'image' ? <div className="grid h-full place-items-center p-4"><img src={api.fileRawUrl(chatId, path)} alt={f.name} className="max-h-full max-w-full object-contain" /></div>
           : f.kind === 'binary' ? <div className="p-4 text-[12px] text-fg-muted">Binary file; no preview. Open it with one of the buttons above.</div>
           : f.kind === 'too-large' ? <div className="p-4 text-[12px] text-fg-muted">Too large to preview ({fmtBytes(f.size)}). Open it with one of the buttons above.</div>
@@ -463,22 +477,9 @@ function FileViewer({ chatId, path, line, onClose }: { chatId: string; path: str
 }
 
 
-/** Permission mode, switchable from here or with Shift+Tab in the composer. A mode outside the usual three (bypass, auto) is shown but only left, not entered. */
+/** Permission mode, switchable from here (all modes; Bypass asks first) or with Shift+Tab in the composer (the safe three). */
 function ModePicker({ chatId, mode, ready, onError }: { chatId: string; mode: string; ready: boolean; onError: (msg: string) => void }) {
-  const [busy, setBusy] = useState(false);
-  const known = MODES.some(m => m.value === mode);
-  const change = async (next: string) => {
-    if (next === mode) return;
-    setBusy(true);
-    try { await api.setMode(chatId, next); } catch (err: any) { onError(`Could not switch mode: ${err.message}`); } finally { setBusy(false); }
-  };
-  return (
-    <select className={`inline-select mode-${mode} shrink-0`} value={mode} disabled={busy || !ready} onChange={e => change(e.target.value)} aria-label="Permission mode for this chat"
-      title={`${MODES.find(m => m.value === mode)?.hint || mode}. Shift+Tab in the message box cycles modes.`}>
-      {!known && <option value={mode}>{mode}</option>}
-      {MODES.map(m => <option key={m.value} value={m.value} title={m.hint}>{m.label}</option>)}
-    </select>
-  );
+  return <ModeMenu value={mode} disabled={!ready} onPick={next => api.setMode(chatId, next).then(() => {}, err => onError(`Could not switch mode: ${err.message}`))} />;
 }
 
 /** How hard the model thinks on the following turns. */
@@ -531,6 +532,14 @@ function McpPicker({ chatId, ready, onError }: { chatId: string; ready: boolean;
   const box = useRef<HTMLSpanElement>(null);
   const load = () => api.mcp(chatId).then(setServers).catch(err => { setServers([]); onError(`Could not read MCP servers: ${err.message}`); });
   useEffect(() => { if (ready) load(); }, [chatId, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Status follows the process without reopening: re-read every few seconds while the popover is open or a server is still connecting.
+  const [manage, setManage] = useState(false);
+  const settling = !!servers?.some(m => m.status === 'pending');
+  useEffect(() => {
+    if (!ready || !(open || settling)) return;
+    const t = setInterval(() => { api.mcp(chatId).then(setServers).catch(() => {}); }, 2500);
+    return () => clearInterval(t);
+  }, [chatId, ready, open, settling]);
   useEffect(() => {
     if (!open) return;
     const away = (e: globalThis.MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
@@ -557,7 +566,7 @@ function McpPicker({ chatId, ready, onError }: { chatId: string; ready: boolean;
       {open && (
         <div role="dialog" aria-label="MCP servers" className="panel absolute left-0 top-full z-30 mt-1 w-[360px] py-1 text-[12px] text-fg shadow-[var(--shadow)]">
           {servers === null && <div className="px-3 py-2 text-fg-muted">Loading…</div>}
-          {servers && !list.length && <div className="px-3 py-2 text-fg-muted">No MCP servers in this chat. Add one with <span className="mono">claude mcp add -s user</span>, then start a new chat.</div>}
+          {servers && !list.length && <div className="px-3 py-2 text-fg-muted">No MCP servers in this chat. Add one with Manage below.</div>}
           {list.map(m => (
             <div key={m.name} className="px-3 py-1.5 hover:bg-hover">
               <div className="flex items-center gap-2">
@@ -570,12 +579,14 @@ function McpPicker({ chatId, ready, onError }: { chatId: string; ready: boolean;
                 {m.status === 'needs-auth' && <button className="btn sm" onClick={login}>Sign in…</button>}
                 {m.status !== 'disabled' && m.status !== 'needs-auth' && <button className="btn sm ghost" disabled={busy === m.name} onClick={() => act(m.name, 'reconnect')}>Reconnect</button>}
                 <button className="btn sm ghost" disabled={busy === m.name} onClick={() => act(m.name, m.status === 'disabled' ? 'enable' : 'disable')}>{m.status === 'disabled' ? 'Turn on' : 'Turn off'}</button>
-                {m.scope && <span className="ml-auto self-center text-fg-faint">{m.scope}</span>}
+                {m.scope && <span className="ml-auto self-center text-fg-faint" title="Where the server is defined">{m.scope}</span>}
               </div>
             </div>
           ))}
+          <div className="mt-1 border-t border-line px-3 pt-1.5 pb-0.5"><button className="btn sm" onClick={() => { setOpen(false); setManage(true); }}>Manage servers…</button></div>
         </div>
       )}
+      {manage && <McpManager chatId={chatId} onClose={() => setManage(false)} onChanged={load} />}
     </span>
   );
 }

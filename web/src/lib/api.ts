@@ -1,4 +1,4 @@
-import type { Attachment, ContextUsage, PermissionChoice, RewindPreview, AwsRun, AwsStatus, TeleportRun, TeleportSetupInfo, TeleportStatus, TeleportTunnel, TunnelSpec, ChatEvent, ChatSummary, DialogueSummary, FilePreview, FileRef, IdeEntry, IdeFile, IdeBlame, IdeHunk, IdeLogEntry, IdeGitStatus, McpServerView, ModelOption, SlashCommandView, Snapshot, TaskSummary, TerminalSummary, JiraIssuePreview, JiraStatus, JiraBoard, JiraTransition, JiraCreateInfo, JiraCreated, SqlInfo, SqlSchema, SqlColumnInfo, SqlIndexInfo, SqlTab, SqlHistoryEntry, SqlCredential, SqlLookup, SqlProcess, SqlTableMeta, SqlReference, SqlColumnHit, SqlSaved, SqlSnippet, SqlValue, UsageReport, SqlTx, QaRunSummary, QaRunDetail } from '../../../shared/types';
+import type { Attachment, ContextUsage, PermissionChoice, RewindPreview, AwsRun, AwsStatus, TeleportRun, TeleportSetupInfo, TeleportStatus, TeleportTunnel, TunnelSpec, ChatEvent, ChatSummary, DialogueSummary, FilePreview, FileRef, IdeEntry, IdeFile, IdeBlame, IdeHunk, IdeLogEntry, IdeGitStatus, McpApplyResult, McpConfigEntry, McpServerConfig, McpScope, McpServerView, ModelOption, SlashCommandView, Snapshot, TaskSummary, TerminalSummary, JiraIssuePreview, JiraStatus, JiraBoard, JiraTransition, JiraCreateInfo, JiraCreated, SqlInfo, SqlSchema, SqlColumnInfo, SqlIndexInfo, SqlTab, SqlHistoryEntry, SqlCredential, SqlLookup, SqlProcess, SqlTableMeta, SqlReference, SqlColumnHit, SqlSaved, SqlSnippet, SqlValue, UsageReport, SqlTx, QaRunSummary, QaRunDetail } from '../../../shared/types';
 
 export interface DialogueSpec { topic: string; rounds: number; maxWords: number; cwd?: string; permissionMode?: string; participants: { name: string; persona: string; model?: string; chatId?: string }[] }
 export type * from '../../../shared/types';
@@ -42,12 +42,18 @@ export const api = {
   commands: (id: string) => j<SlashCommandView[]>(`/api/chats/${id}/commands`),
   resolveFiles: (id: string, paths: string[]) => post<FileRef[]>(`/api/chats/${id}/files/resolve`, { paths }),
   file: (id: string, path: string) => j<FilePreview>(`/api/chats/${id}/file?path=${encodeURIComponent(path)}`),
+  /** The HTML/SVG preview frame's address. The file's absolute path is in the URL so relative links in the page resolve to its neighbors. */
+  filePageUrl: (id: string, abs: string, nonce = 0) => `/api/chats/${id}/page/${abs.replace(/\\/g, '/').replace(/^\//, '').split('/').map(encodeURIComponent).join('/')}${nonce ? `?r=${nonce}` : ''}`,
   fileRawUrl: (id: string, path: string) => `/api/chats/${id}/file/raw?path=${encodeURIComponent(path)}`,
   openFile: (id: string, path: string, how: 'editor' | 'default' | 'reveal', line?: number) => post<{ ok: true }>(`/api/chats/${id}/file/open`, { path, how, line }),
   models: (id: string) => j<ModelOption[]>(`/api/chats/${id}/models`),
   setModel: (id: string, model: string) => post<ChatSummary>(`/api/chats/${id}/model`, { model }),
   mcp: (id: string) => j<McpServerView[]>(`/api/chats/${id}/mcp`),
   mcpAction: (id: string, name: string, action: 'reconnect' | 'enable' | 'disable') => post<McpServerView[]>(`/api/chats/${id}/mcp/${encodeURIComponent(name)}/${action}`),
+  dismissSuggestions: (id: string) => post<ChatSummary>(`/api/chats/${id}/suggestions/dismiss`),
+  mcpConfig: (id: string) => j<McpConfigEntry[]>(`/api/chats/${id}/mcp-config`),
+  mcpSave: (id: string, body: { scope: McpScope; name: string; config: McpServerConfig; from?: { scope: McpScope; name: string } }) => j<{ entries: McpConfigEntry[]; apply: McpApplyResult }>(`/api/chats/${id}/mcp-config`, { method: 'PUT', body: JSON.stringify(body) }),
+  mcpRemove: (id: string, scope: McpScope, name: string) => post<{ entries: McpConfigEntry[]; apply: McpApplyResult }>(`/api/chats/${id}/mcp-config/remove`, { scope, name }),
   mcpLogin: (id: string) => post<TerminalSummary>(`/api/chats/${id}/mcp/login`),
   send: (id: string, text: string, fromChatId?: string, attachments?: Attachment[]) => post<{ ok: true }>(`/api/chats/${id}/send`, { text, fromChatId, attachments }),
   /** Forwarded text: from a live chat (`chatId`), or from a saved conversation, which only has a title. */

@@ -19,6 +19,7 @@
   "prs": {
     "autoArchiveOnClose": false
   },
+  "suggestions": { "enabled": true },
   "dispatch": {
     "permissionMode": "auto",
     "defaultModel": "fable",

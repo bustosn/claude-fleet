@@ -63,6 +63,14 @@ export interface ModelOption { value: string; displayName: string; description: 
 /** An MCP server as one chat's process sees it. `needs-auth` means a browser sign-in is due; that happens in a terminal, not through the SDK. */
 export interface McpServerView { name: string; status: 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled'; scope: string | null; url: string | null; tools: number; error: string | null }
 
+/** An MCP server as written in a config file. `user` is ~/.claude.json, `local` is the same file under the project's path (this checkout only, never committed), `project` is .mcp.json in the folder.
+ *  `shadowedBy` is the higher scope that defines the same name (local beats project beats user). */
+export type McpScope = 'user' | 'project' | 'local';
+export interface McpServerConfig { type: 'stdio' | 'http' | 'sse'; command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string> }
+export interface McpConfigEntry extends McpServerConfig { name: string; scope: McpScope; file: string; shadowedBy: McpScope | null }
+/** What applying a change to a running chat did: `applied` is live now, otherwise `note` says what waits for a new chat. */
+export interface McpApplyResult { applied: boolean; note: string }
+
 /** One question Claude asks through its AskUserQuestion tool. The answer is an option label, several joined with ", ", or free text. */
 export interface AskQuestion { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] }
 
@@ -87,6 +95,8 @@ export interface ChatSummary {
   asksIn: { id: string; from: string }[]; asksOut: { id: string; to: string }[];
   /** What is still running in the background right now, whether or not a turn is in progress. */
   background: BackgroundTask[];
+  /** Follow-ups Claude predicts for the person's next message, offered after a turn; cleared when the next message is sent or they are dismissed. */
+  suggestions: string[];
   /** Set while a dialogue orchestrates this chat: its turns arrive from Fleet, not from the person typing. */
   dialogueId: string | null;
   /** Set when the chat is the worker on a board task. */

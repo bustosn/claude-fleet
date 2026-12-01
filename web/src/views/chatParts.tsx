@@ -12,6 +12,13 @@ export const MODES: { value: string; label: string; hint: string }[] = [
   { value: 'acceptEdits', label: 'Auto-edit', hint: 'Edits go through; commands still ask' },
   { value: 'plan', label: 'Plan', hint: 'Reads and plans only; nothing is changed until you approve the plan' },
 ];
+/** Every mode the SDK takes, with what it means. Shift+Tab cycles only `MODES` (the safe three); the picker offers all of these. */
+export const ALL_MODES: { value: string; label: string; hint: string; danger?: boolean }[] = [
+  ...MODES,
+  { value: 'auto', label: 'Auto', hint: 'A classifier approves or denies each action; only risky ones reach you' },
+  { value: 'dontAsk', label: "Don't ask", hint: 'Never prompts: anything not already allowed in settings is denied' },
+  { value: 'bypassPermissions', label: 'Bypass', hint: 'Runs every tool with no checks at all. Only for a sandbox or a folder you can lose', danger: true },
+];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 // ---- diffs -----------------------------------------------------------------

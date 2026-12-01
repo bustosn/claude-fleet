@@ -5,7 +5,8 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import '@xterm/xterm/css/xterm.css';
-import { ChevronDown, ChevronUp, Plus, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, CornerDownLeft, Plus, Trash2, X } from 'lucide-react';
+import { fenced, insertIntoComposer } from '../lib/composerInsert';
 import { api } from '../lib/api';
 import { shortPath } from '../lib/format';
 import { actions, useStore } from '../lib/store';
@@ -23,7 +24,7 @@ function themeFromCss() {
 }
 
 /** A shell in a tab. Keystrokes go up a WebSocket, output comes down it; the server keeps the shell alive when the tab closes. */
-export function TerminalView({ id }: { id: string }) {
+export function TerminalView({ id, pane }: { id: string; pane?: { chatId: string } }) {
   const host = useRef<HTMLDivElement>(null);
   const [link, setLink] = useState<Link>('connecting');
   const [exitCode, setExitCode] = useState<number | null>(null);
@@ -33,6 +34,7 @@ export function TerminalView({ id }: { id: string }) {
   const findBox = useRef<HTMLInputElement>(null);
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState('');
+  const [hasSel, setHasSel] = useState(false);
 
   useEffect(() => {
     const el = host.current; if (!el) return;
@@ -54,6 +56,8 @@ export function TerminalView({ id }: { id: string }) {
       const key = e.key.toLowerCase();
       // Ctrl+K belongs to the command palette, not the shell.
       if (e.ctrlKey && !e.shiftKey && key === 'k' && !isMac) return false;
+      // Ctrl+` toggles the chat's terminal pane, so it must reach the page.
+      if (e.ctrlKey && e.key === '`') return false;
       if (e.type !== 'keydown') return true;
       // Cmd+K clears the screen and scrollback, as in iTerm.
       if (isMac && e.metaKey && key === 'k') { e.preventDefault(); term.clear(); return false; }
@@ -72,6 +76,7 @@ export function TerminalView({ id }: { id: string }) {
       else if (m.t === 'exit') { exited = true; setExitCode(m.code); setLink('exited'); term.write(`\r\n\x1b[2m[process exited with code ${m.code}]\x1b[0m\r\n`); }
     };
     ws.onclose = () => setLink(l => (exited || l === 'exited' ? 'exited' : 'lost'));
+    term.onSelectionChange(() => setHasSel(term.hasSelection()));
     term.onData(d => send({ t: 'in', d }));
     term.onResize(({ cols, rows }) => send({ t: 'resize', cols, rows }));
     term.onTitleChange(title => send({ t: 'title', title }));
@@ -95,9 +100,23 @@ export function TerminalView({ id }: { id: string }) {
   const label = link === 'live' ? 'live' : link === 'connecting' ? 'connecting' : link === 'exited' ? `exited${exitCode != null ? ` (${exitCode})` : ''}` : 'connection lost';
   const kill = () => api.closeTerminal(id).then(() => { actions.closeTab(`terminal:${id}`); actions.toast('Terminal closed'); }).catch(e => actions.toast(e.message, 'error'));
 
+  // In a chat's pane the header is one slim row: status, the folder, and the button that hands the selected output to the chat's message box.
+  const sendSelection = () => {
+    const sel = termRef.current?.getSelection().replace(/\s+$/, '');
+    if (!pane || !sel) return;
+    insertIntoComposer({ chatId: pane.chatId, text: fenced(sel) });
+    termRef.current?.clearSelection();
+  };
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-11 items-center gap-2 border-b border-line bg-surface px-4">
+      {pane && (
+        <header className="flex h-8 shrink-0 items-center gap-2 border-b border-line bg-surface px-3 text-[11.5px]">
+          <Status state={state} label={label} />
+          <span className="mono min-w-0 flex-1 truncate text-fg-faint">{t ? shortPath(t.cwd) : ''}</span>
+          <button className="btn sm ghost" disabled={!hasSel} onClick={sendSelection} title={hasSel ? 'Put the selected output in the message box as a code block' : 'Select some terminal output first'}><CornerDownLeft size={12} aria-hidden="true" /> Send selection to Claude</button>
+        </header>
+      )}
+      {!pane && <header className="flex h-11 items-center gap-2 border-b border-line bg-surface px-4">
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-semibold">{t?.title || 'Terminal'}</div>
           <div className="truncate text-[11px] text-fg-faint mono">{t ? `${t.shell}  ${shortPath(t.cwd)}` : gone ? 'this terminal is no longer running' : ''}</div>
@@ -107,7 +126,7 @@ export function TerminalView({ id }: { id: string }) {
         {link === 'exited' || gone
           ? <button className="btn sm ghost" onClick={() => { api.closeTerminal(id).catch(() => {}); actions.closeTab(`terminal:${id}`); }} title="Close this tab"><X size={13} aria-hidden="true" /> Close</button>
           : <button className="btn sm ghost" onClick={kill} title="Kill the shell and close the tab"><Trash2 size={13} aria-hidden="true" /> Kill</button>}
-      </header>
+      </header>}
       <div className="relative min-h-0 flex-1 bg-bg p-2" onClick={() => !finding && host.current?.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus()}>
         <div ref={host} className="h-full w-full" />
         {finding && (
@@ -121,7 +140,7 @@ export function TerminalView({ id }: { id: string }) {
           </div>
         )}
       </div>
-      <div className="border-t border-line bg-surface px-4 py-1 text-[11px] text-fg-faint">Closing the tab keeps the shell running; find it again under Terminals in the sidebar. Kill ends it. {isMac ? '⌘F' : 'Ctrl+F'} searches, {isMac ? '⌘' : 'Ctrl'}+click opens a link{isMac ? ', ⌘K clears' : ''}.</div>
+      {!pane && <div className="border-t border-line bg-surface px-4 py-1 text-[11px] text-fg-faint">Closing the tab keeps the shell running; find it again under Terminals in the sidebar. Kill ends it. {isMac ? '⌘F' : 'Ctrl+F'} searches, {isMac ? '⌘' : 'Ctrl'}+click opens a link{isMac ? ', ⌘K clears' : ''}.</div>}
     </div>
   );
 }

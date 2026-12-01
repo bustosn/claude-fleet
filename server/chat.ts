@@ -10,11 +10,12 @@ import { summarizeInput, editPreview, todoList, cut } from './sources/conversati
 import type { TodoItem } from '../shared/types.js';
 import type { FleetConfig } from './config.js';
 import { ShellRunner } from './shellRunner.js';
+import { sdkConfig } from './mcpConfig.js';
 import type { TerminalManager } from './terminals.js';
 import type { Teleport } from './teleport.js';
 import type { SqlManager } from './sql.js';
 import type { DialogueManager } from './dialogue.js';
-import type { AskQuestion, BackgroundTask, Attachment, ChatEvent, ContextUsage, PermissionChoice, RewindPreview, ChatStatus, ChatSummary, ContentBlock, McpServerView, MessageOrigin, ModelOption, PermissionView, SlashCommandView, TokenUsage } from '../shared/types.js';
+import type { AskQuestion, BackgroundTask, Attachment, ChatEvent, ContextUsage, PermissionChoice, RewindPreview, ChatStatus, ChatSummary, ContentBlock, McpApplyResult, McpServerConfig, McpServerView, MessageOrigin, ModelOption, PermissionView, SlashCommandView, TokenUsage } from '../shared/types.js';
 
 /** Extra CLI flags for a chat's Claude process. Chats get the same Claude in Chrome access as the terminal CLI; QA reviewers never do (read-only, no browser). */
 export function cliExtraArgs(config: Pick<FleetConfig, 'claudeInChrome'>, qa: boolean): Record<string, string | null> | undefined {
@@ -158,6 +159,7 @@ export class Chat extends EventEmitter {
   private models: import('@anthropic-ai/claude-agent-sdk').ModelInfo[] = [];
   private shell: ShellRunner | null = null;
   effort: string | null = null; fast = false;
+  suggestions: string[] = [];
 
   constructor(mgr: ChatManager, opts: { sessionId: string | null; cwd: string; model: string; fork: boolean; permissionMode: string; id?: string }) {
     super();
@@ -173,7 +175,7 @@ export class Chat extends EventEmitter {
     return { id: this.id, sessionId: this.sessionId, resumeId: this.resumeId, forked: this.fork, cwd: this.cwd, model: this.model, title: this.title,
       repo: wt?.repo || null, branch: wt?.branch || null, worktree: wt?.path || null, locatedBy: wt?.by || null,
       permissionMode: this.permissionMode, effort: this.effort, fast: this.fast, status: this.status, startedAt: this.startedAt, pending: [...this.pending.values()].map(p => p.view), error: this.error,
-      asksIn: this.asksIn.map(a => ({ id: a.id, from: a.fromChatId })), asksOut: this.asksOut.map(a => ({ id: a.id, to: a.toChatId })), dialogueId: this.dialogueId, taskId: this.taskId, background: this.background,
+      asksIn: this.asksIn.map(a => ({ id: a.id, from: a.fromChatId })), asksOut: this.asksOut.map(a => ({ id: a.id, to: a.toChatId })), dialogueId: this.dialogueId, taskId: this.taskId, background: this.background, suggestions: this.suggestions,
       tokens: this.total ? { total: this.total, context: this.context, contextWindow: this.contextWindow } : null };
   }
 
@@ -208,6 +210,7 @@ export class Chat extends EventEmitter {
   send(text: string, origin?: MessageOrigin, attachments: Attachment[] = []) {
     if (this.status === 'ended') throw new Error('chat ended');
     this.wake();
+    this.suggestions = [];
     if (!this.firstText && !origin) this.firstText = text;
     const { images, files } = this.placeAttachments(attachments);
     let body = text;
@@ -308,6 +311,26 @@ export class Chat extends EventEmitter {
     }));
   }
   async mcpReconnect(name: string) { this.wake(); if (!this.q) throw new Error('chat is not running'); await this.q.reconnectMcpServer(name); }
+  /** Servers added or changed from Fleet's MCP page while this process runs. setMcpServers swaps the whole dynamic set, so Fleet's own server rides along. */
+  private fleetMcp: unknown = null; private dynamicMcp: Record<string, McpServerConfig> = {};
+  /** Puts a server (or, with null, takes it away) into the running process. A server the process loaded from a config file at startup cannot be removed live, only turned off. */
+  async mcpApply(name: string, config: McpServerConfig | null): Promise<McpApplyResult> {
+    if (this.qa) return { applied: false, note: 'QA reviewers do not use MCP servers' };
+    if (this.asleep || !this.q || this.status === 'ended') return { applied: false, note: 'Saved. This chat loads it the next time it wakes.' };
+    if (config) {
+      const prev = this.dynamicMcp[name]; this.dynamicMcp[name] = config;
+      const r = await this.q.setMcpServers({ ...(this.fleetMcp ? { fleet: this.fleetMcp as any } : {}), ...Object.fromEntries(Object.entries(this.dynamicMcp).map(([k, v]) => [k, sdkConfig(v)])) } as any);
+      if (r.errors[name]) { if (prev) this.dynamicMcp[name] = prev; else delete this.dynamicMcp[name]; return { applied: false, note: `Saved, but this chat could not connect: ${r.errors[name]}` }; }
+      return { applied: true, note: 'Connected in this chat.' };
+    }
+    if (name in this.dynamicMcp) {
+      delete this.dynamicMcp[name];
+      await this.q.setMcpServers({ ...(this.fleetMcp ? { fleet: this.fleetMcp as any } : {}), ...Object.fromEntries(Object.entries(this.dynamicMcp).map(([k, v]) => [k, sdkConfig(v)])) } as any);
+      return { applied: true, note: 'Removed from this chat.' };
+    }
+    try { await this.q.toggleMcpServer(name, false); return { applied: true, note: 'Turned off in this chat; new chats will not have it.' }; }
+    catch { return { applied: false, note: 'Saved. This chat keeps the server until it is restarted; new chats will not have it.' }; }
+  }
   async mcpToggle(name: string, enabled: boolean) { this.wake(); if (!this.q) throw new Error('chat is not running'); await this.q.toggleMcpServer(name, enabled); }
   /** Switches the live process; the turn in flight finishes on the old model and the next one uses the new. */
   async setModel(model: string) {
@@ -400,12 +423,12 @@ export class Chat extends EventEmitter {
 
   start() {
     const opts: any = {
-      cwd: this.cwd, model: this.model, permissionMode: this.permissionMode,
+      cwd: this.cwd, model: this.model, permissionMode: this.permissionMode, allowDangerouslySkipPermissions: true, // lets the header's Bypass entry switch a live chat; QA reviewers are overridden below
       additionalDirectories: this.mgr.attachDir ? [this.mgr.attachDir] : [],
-      includePartialMessages: true, env: { ...process.env, CLAUDE_CODE_ARTIFACT: '1' }, abortController: this.abort, enableFileCheckpointing: true, agentProgressSummaries: true,
+      promptSuggestions: this.mgr.config.suggestions.enabled, includePartialMessages: true, env: { ...process.env, CLAUDE_CODE_ARTIFACT: '1' }, abortController: this.abort, enableFileCheckpointing: true, agentProgressSummaries: true,
       thinking: { type: 'adaptive', display: 'summarized' },
       systemPrompt: { type: 'preset', preset: 'claude_code' },
-      mcpServers: { fleet: createFleetServer(this.mgr, this) },
+      mcpServers: { fleet: this.fleetMcp = createFleetServer(this.mgr, this) },
       allowedTools: FLEET_TOOL_NAMES,
       canUseTool: (toolName: string, input: Record<string, unknown>, { suggestions }: any) => new Promise(resolve => {
         const id = randomUUID().slice(0, 8);
@@ -423,7 +446,7 @@ export class Chat extends EventEmitter {
       const allowed = [...QA_BUILTIN_TOOLS, ...qaToolNames(this.qa.role)];
       Object.assign(opts, {
         tools: [...QA_BUILTIN_TOOLS], allowedTools: allowed, disallowedTools: ['Bash', 'PowerShell', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Agent', 'Task'],
-        permissionMode: 'dontAsk', settingSources: [], strictMcpConfig: true, enableFileCheckpointing: false,
+        permissionMode: 'dontAsk', allowDangerouslySkipPermissions: false, promptSuggestions: false, settingSources: [], strictMcpConfig: true, enableFileCheckpointing: false,
         additionalDirectories: this.qa.dirs, env: { ...process.env },
         canUseTool: async (toolName: string, input: Record<string, unknown>) => allowed.includes(toolName) ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: `${toolName} is not available to QA reviewers; use Read, Grep, Glob and the fleet tools.` },
       });
@@ -561,6 +584,12 @@ export class Chat extends EventEmitter {
           // Fallback for asks the target answered in prose instead of via fleet_reply: only when the turn clearly belonged to that ask.
           for (const a of [...this.asksIn]) if (a.unambiguous && this.turnText.trim()) a.resolve(this.turnText.trim());
           this.setStatus(this.pending.size ? 'needs-you' : 'idle');
+          break;
+        }
+        // Arrives after `result`, at most one per turn. A message sent in the meantime makes it stale.
+        case 'prompt_suggestion': {
+          const text = typeof msg.suggestion === 'string' ? msg.suggestion.trim() : '';
+          if (text && this.status !== 'running') { this.suggestions = [text.slice(0, 400)]; this.mgr.emit('change'); }
           break;
         }
         default:

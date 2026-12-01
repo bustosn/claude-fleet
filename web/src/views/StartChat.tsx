@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { shortPath } from '../lib/format';
 import { actions, useStore } from '../lib/store';
 import { Empty } from '../components/ui';
+import { ModeMenu } from '../components/ModePicker';
 import { MOD } from '../lib/platform';
 import { CodeTextarea } from '../components/CodeTextarea';
 import { AttachmentChips, MAX_ATTACHMENT, clipboardImages, readAttachment, toSend, type Pending } from '../components/Attachments';
@@ -85,11 +86,9 @@ export function NewChatView({ cwd }: { cwd?: string }) {
           </select>
           {other && <input className="input" value={model} onChange={e => setModel(e.target.value.trim())} placeholder="Model id, e.g. claude-opus-4-8" spellCheck={false} autoFocus />}
         </label>
-        <label className="grid gap-1 text-[12px] text-fg-muted">Permissions
-          <select className="input" value={perm} onChange={e => setPerm(e.target.value)}>
-            <option value="auto">auto</option><option value="default">ask</option><option value="acceptEdits">acceptEdits</option><option value="plan">plan</option>
-          </select>
-        </label>
+        <div className="grid gap-1 text-[12px] text-fg-muted">Permissions
+          <ModeMenu variant="field" value={perm} onPick={setPerm} />
+        </div>
       </div>
       <label className="mb-4 grid gap-1 text-[12px] text-fg-muted">First message
         {attachments.length > 0 && <AttachmentChips items={attachments} onRemove={id => setAttachments(a => a.filter(x => x.id !== id))} />}

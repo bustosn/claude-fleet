@@ -32,6 +32,8 @@ export interface FleetConfig {
   worktrees: { branchPrefix: string; reapAfterHours: number };
   /** `autoArchiveOnClose`: archive a chat's conversation when its pull request closes or merges. */
   prs: { autoArchiveOnClose: boolean };
+  /** After each turn Claude predicts the person's next message (the SDK's prompt suggestions) and the chat offers it as a chip. */
+  suggestions: { enabled: boolean };
   jira: JiraConfig;
   sql: SqlConfig;
   qa: QaConfig;
@@ -130,6 +132,7 @@ export function parseConfig(raw: any, file: string): FleetConfig {
     claudeInChrome: raw.claudeInChrome !== false,
     worktrees: { branchPrefix: String(raw.worktrees?.branchPrefix ?? 'fleet').trim().replace(/^\/+|\/+$/g, '') || 'fleet', reapAfterHours: Math.max(0, Number(raw.worktrees?.reapAfterHours) || 0) },
     prs: { autoArchiveOnClose: raw.prs?.autoArchiveOnClose === true },
+    suggestions: { enabled: raw.suggestions?.enabled !== false },
     jira: {
       baseUrl: String(raw.jira?.baseUrl || '').replace(/\/+$/, ''), email: String(raw.jira?.email || ''),
       // The token can stay out of the file.
