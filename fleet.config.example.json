@@ -12,6 +12,13 @@
     "archiveAfterDays": 14
   },
   "claudeInChrome": true,
+  "worktrees": {
+    "branchPrefix": "fleet",
+    "reapAfterHours": 0
+  },
+  "prs": {
+    "autoArchiveOnClose": false
+  },
   "dispatch": {
     "permissionMode": "auto",
     "defaultModel": "fable",

@@ -1,9 +1,10 @@
 import { useRef, useState, type MouseEvent as RMouseEvent } from 'react';
-import { Archive, ArchiveRestore, Columns2, MoreHorizontal, X, Check, CircleDot, ChevronDown, ChevronRight, Copy, Download, FolderInput, GitBranch, MessageSquare, Pencil, Pin, PinOff, Send, SquareTerminal, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Bell, BellOff, Columns2, MoreHorizontal, X, Check, CircleDot, ChevronDown, ChevronRight, Copy, Download, FolderInput, GitBranch, MessageSquare, Pencil, Pin, PinOff, Send, SquareTerminal, Trash2 } from 'lucide-react';
 import { api, type Conversation } from '../lib/api';
 import { age, shortPath } from '../lib/format';
 import { actions, useStore } from '../lib/store';
 import { openTerminal } from '../lib/terminal';
+import { isMuted, setMuted, usePrefs } from '../lib/prefs';
 import { useContextMenu, type MenuItem } from './ContextMenu';
 import { BackgroundCount, UnreadDot } from './ui';
 import { confirmDialog } from './Dialog';
@@ -44,6 +45,7 @@ export function ConversationList() {
   // Rows ticked for a bulk action (Ctrl or Shift+click, or the checkbox), and the one a Shift+click extends from.
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
+  usePrefs(p => p.muted);
   if (!snap) return null;
   const q = filter.toLowerCase();
   // Running ones live under their worktree in the tree; a running one with no repo (a one-off) is listed here instead.
@@ -126,6 +128,7 @@ export function ConversationList() {
     { label: 'Fork chat', icon: GitBranch, onSelect: () => c.chat ? forkChat(c.chat.id) : forkConversation(c.sessionId) },
     c.pinned ? { label: 'Unpin', icon: PinOff, onSelect: () => pin(c, false) } : { label: 'Pin to top', icon: Pin, onSelect: () => pin(c, true) },
     c.archived ? { label: 'Restore from archive', icon: ArchiveRestore, onSelect: () => archive(c, false) } : { label: 'Archive', icon: Archive, onSelect: () => archive(c, true) },
+    isMuted(c.sessionId, c.chat?.id) ? { label: 'Unmute notifications', icon: Bell, onSelect: () => setMuted(false, c.sessionId, c.chat?.id) } : { label: 'Mute notifications', icon: BellOff, onSelect: () => setMuted(true, c.sessionId, c.chat?.id) },
     { label: 'Move to project…', icon: FolderInput, onSelect: () => openMove(c.sessionId, c.title, c.locatedBy === 'pinned' ? c.worktree : null) },
     'separator',
     { label: 'Send last reply to a chat…', icon: Send, onSelect: () => forwardLastReply(c.sessionId, { title: c.title }) },

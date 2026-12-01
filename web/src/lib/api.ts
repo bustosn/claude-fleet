@@ -158,3 +158,12 @@ export function subscribe<T>(url: string, onMessage: (data: T, event: string) =>
   es.onerror = () => onState?.(false);
   return () => es.close();
 }
+
+/** Settings screen: the editable slice of fleet.config.json, keyed by dotted path. PATCH takes the same keys, nested or dotted-by-object. */
+export interface SettingsInfo { file: string; reposRoot: string; values: Record<string, any> }
+export interface BuildInfo { id: string; version: string; webBuilt: number; startedAt: number; desktopVersion: string }
+export const settingsApi = {
+  get: () => j<SettingsInfo>('/api/settings'),
+  patch: (patch: object) => j<SettingsInfo>('/api/settings', { method: 'PATCH', body: JSON.stringify(patch) }),
+  build: () => j<BuildInfo>('/api/build', { cache: 'no-store' }),
+};

@@ -10,12 +10,13 @@ import { StatusStrip } from './components/StatusStrip';
 import { CommandPalette } from './components/CommandPalette';
 import { Toast } from './components/ui';
 import { Notifier } from './components/Notifier';
-import { MOD } from './lib/platform';
+import { modKey, MOD } from './lib/platform';
 import { registerAppShortcuts } from './lib/appShortcuts';
 import { ShortcutsOverlay } from './components/ShortcutsOverlay';
 import { startUnreadTracker } from './lib/unread';
 import { DialogHost } from './components/Dialog';
 import { TabSwitcher } from './components/TabSwitcher';
+import { AppServices } from './components/AppServices';
 import { ChevronRight } from 'lucide-react';
 
 export function App() {
@@ -63,6 +64,7 @@ export function App() {
       <DialogHost />
       <Toast />
       <Notifier />
+      <AppServices />
     </div>
   );
 }

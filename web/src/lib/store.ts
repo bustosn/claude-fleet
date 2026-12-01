@@ -21,13 +21,15 @@ export type View =
   | { kind: 'hub' }
   /** QA runs: the list and New run form, or one run with `id`. */
   | { kind: 'qa'; id?: string }
-  | { kind: 'usage' };
+  | { kind: 'usage' }
+  /** Settings: `section` opens one of its sections (see views/settings/sections.tsx). */
+  | { kind: 'settings'; section?: string };
 
 /** Open views, like editor tabs. Overview and the pages (see `isPage`) are never tabs. */
 export interface Tab { key: string; view: View }
 
 /** The views behind the title bar buttons. They open in place of the current view without adding a tab. */
-const PAGES = ['jira', 'sql', 'hub', 'usage'] as const;
+const PAGES = ['jira', 'sql', 'hub', 'usage', 'settings'] as const;
 export const isPage = (v: View) => (PAGES as readonly string[]).includes(v.kind);
 
 export type Theme = 'system' | 'light' | 'dark';
@@ -61,6 +63,7 @@ export function tabKey(v: View): string {
     case 'qa': return v.id ? `qa:${v.id}` : 'qa';
     case 'ide': return `ide:${v.root.toLowerCase()}`;
     case 'usage': return 'usage';
+    case 'settings': return 'settings';
   }
 }
 

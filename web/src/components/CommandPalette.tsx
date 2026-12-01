@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart3, Bot, Code2, Database, GitBranch, KanbanSquare, KeyRound, LayoutGrid, ListPlus, MessageSquare, Plus, Search, ShieldCheck, Terminal, Users } from 'lucide-react';
+import { BarChart3, Bot, Code2, Database, GitBranch, KanbanSquare, KeyRound, LayoutGrid, ListPlus, MessageSquare, Plus, Search, Settings, ShieldCheck, Terminal, Users } from 'lucide-react';
 import { shortPath } from '../lib/format';
 import { actions, useStore, type View } from '../lib/store';
 import { openHerdr, openTerminal } from '../lib/terminal';
@@ -28,6 +28,7 @@ export function CommandPalette() {
       { id: 'jira', label: 'Jira', hint: 'your tickets by status; move them or start a task', icon: KanbanSquare, view: { kind: 'jira' } },
       { id: 'jira-new', label: 'New Jira ticket', hint: 'create a ticket in Jira', icon: KanbanSquare, view: { kind: 'jira', create: true } },
       { id: 'usage', label: 'Usage', hint: 'your Claude token usage by day, model and project', icon: BarChart3, view: { kind: 'usage' } },
+      { id: 'settings', label: 'Settings', hint: 'models, notifications, appearance, desktop app', icon: Settings, view: { kind: 'settings' } },
       { id: 'hub', label: 'Hub', hint: 'AWS credentials and chores', icon: KeyRound, view: { kind: 'hub' } },
       { id: 'sql', label: 'SQL', hint: 'queries over the Teleport tunnels: dev read-write, prod read-only', icon: Database, view: { kind: 'sql' } },
       { id: 'qa', label: 'QA runs', hint: 'review a branch with fresh lens chats, verify every finding, one report', icon: ShieldCheck, view: { kind: 'qa' } },

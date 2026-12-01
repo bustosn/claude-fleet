@@ -28,6 +28,10 @@ export interface FleetConfig {
   conversations: { archiveAfterDays: number };
   /** Start chats with the CLI's --chrome, so they can drive the person's Chrome through the Claude in Chrome extension. Never applies to QA reviewers. */
   claudeInChrome: boolean;
+  /** `branchPrefix` starts the branches Fleet cuts for worktrees ("fleet/…"); worktrees idle `reapAfterHours` hours are cleaned up, 0 = never. */
+  worktrees: { branchPrefix: string; reapAfterHours: number };
+  /** `autoArchiveOnClose`: archive a chat's conversation when its pull request closes or merges. */
+  prs: { autoArchiveOnClose: boolean };
   jira: JiraConfig;
   sql: SqlConfig;
   qa: QaConfig;
@@ -96,13 +100,23 @@ export interface JiraConfig {
 
 export const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
+export const configFile = () => process.env.FLEET_CONFIG || path.join(root, 'fleet.config.json');
+
+/** A config the loader refuses; the Settings endpoint shows its message, startup prints it. */
+export class ConfigError extends Error {}
+
 // FLEET_CONFIG and FLEET_PORT let a second checkout (a dev worktree) run beside the daily instance.
 export function loadConfig(): FleetConfig {
-  const file = process.env.FLEET_CONFIG || path.join(root, 'fleet.config.json');
+  const file = configFile();
   if (!fs.existsSync(file)) fail(`No config at ${file}.\nRun the installer (Windows: powershell -ExecutionPolicy Bypass -File scripts\\install.ps1; Mac: ./scripts/install.sh), or copy fleet.config.example.json to fleet.config.json and set reposRoot.`);
   let raw: any;
   try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (err) { fail(`${file} is not valid JSON: ${(err as Error).message}`); }
-  if (!raw.reposRoot || !fs.existsSync(raw.reposRoot)) fail(`reposRoot in ${file} is ${raw.reposRoot ? `"${raw.reposRoot}", which does not exist` : 'not set'}. Set it to the folder your git repos live in.`);
+  try { return parseConfig(raw, file); } catch (err) { if (err instanceof ConfigError) fail(err.message); throw err; }
+}
+
+/** Builds the config from the file's JSON. Throws ConfigError for what cannot run. */
+export function parseConfig(raw: any, file: string): FleetConfig {
+  if (!raw.reposRoot || !fs.existsSync(raw.reposRoot)) throw new ConfigError(`reposRoot in ${file} is ${raw.reposRoot ? `"${raw.reposRoot}", which does not exist` : 'not set'}. Set it to the folder your git repos live in.`);
   // Claude Code keeps its sessions under ~/.claude unless told otherwise; the example's placeholder path counts as unset.
   if (!raw.claudeHome || /[\\/]you[\\/]/.test(raw.claudeHome)) raw.claudeHome = path.join(os.homedir(), '.claude');
   const cfg: FleetConfig = {
@@ -114,6 +128,8 @@ export function loadConfig(): FleetConfig {
     terminal: { shell: raw.terminal?.shell ? String(raw.terminal.shell) : null },
     conversations: { archiveAfterDays: Number(raw.conversations?.archiveAfterDays ?? 14) || 0 },
     claudeInChrome: raw.claudeInChrome !== false,
+    worktrees: { branchPrefix: String(raw.worktrees?.branchPrefix ?? 'fleet').trim().replace(/^\/+|\/+$/g, '') || 'fleet', reapAfterHours: Math.max(0, Number(raw.worktrees?.reapAfterHours) || 0) },
+    prs: { autoArchiveOnClose: raw.prs?.autoArchiveOnClose === true },
     jira: {
       baseUrl: String(raw.jira?.baseUrl || '').replace(/\/+$/, ''), email: String(raw.jira?.email || ''),
       // The token can stay out of the file.
