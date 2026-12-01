@@ -34,6 +34,8 @@ export type Theme = 'system' | 'light' | 'dark';
 
 interface State {
   snapshot: Snapshot | null; live: boolean; view: View; tabs: Tab[]; theme: Theme;
+  /** Split view: `view` is the focused pane, `other` the one beside it (null when not split), `focus` which side the focused one is on (0 left, 1 right), `splitRatio` the left pane's share. */
+  other: View | null; focus: 0 | 1; splitRatio: number;
   sidebarWidth: number; sidebarCollapsed: boolean; paletteOpen: boolean; paletteQuery: string;
   openRepos: Record<string, boolean>; openSections: Record<string, boolean>; convoFilter: string; toast: { id: number; text: string; level: 'info' | 'error' } | null;
 }
@@ -68,8 +70,12 @@ const savedTabs = POPOUT ? [{ key: tabKey(POPOUT), view: POPOUT }] : read<Tab[]>
 const savedActive = read<string | null>('fleet.tabs.active', null);
 const savedPage = (PAGES as readonly string[]).includes(savedActive || '') ? { kind: savedActive } as View : null;
 
+const savedSplit = POPOUT ? null : read<{ other: View; focus: 0 | 1; ratio: number } | null>('fleet.split', null);
+const splitOk = !!savedSplit?.other && savedTabs.some(t => t.key === tabKey(savedSplit.other)) && !!(savedPage || savedTabs.some(t => t.key === savedActive));
+
 let state: State = {
   snapshot: null, live: false,
+  other: splitOk ? savedSplit!.other : null, focus: splitOk && savedSplit!.focus === 1 ? 1 : 0, splitRatio: splitOk ? Math.min(0.8, Math.max(0.2, Number(savedSplit!.ratio) || 0.5)) : 0.5,
   tabs: savedTabs, view: POPOUT || savedPage || savedTabs.find(t => t.key === savedActive)?.view || { kind: 'overview' },
   theme: read<Theme>('fleet.theme.mode', 'system'),
   sidebarWidth: read('fleet.sidebar.width', 300), sidebarCollapsed: read('fleet.sidebar.collapsed', false), paletteOpen: false, paletteQuery: '',
@@ -83,8 +89,16 @@ function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
 }
 export const useStore = <T,>(sel: (s: State) => T): T => useSyncExternalStore(l => { listeners.add(l); return () => listeners.delete(l); }, () => sel(state), () => sel(state));
 export const getState = () => state;
+export const subscribeStore = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
 function persistTabs(tabs: Tab[], view: View) { if (POPOUT) return; write('fleet.tabs', tabs); write('fleet.tabs.active', view.kind === 'overview' ? null : tabKey(view)); }
+const persistSplit = (p: { other: View | null; focus: 0 | 1; splitRatio: number }) => { if (!POPOUT) write('fleet.split', p.other ? { other: p.other, focus: p.focus, ratio: p.splitRatio } : null); };
+/** Where the split stands after `view` becomes the focused pane: a view already shown in the other pane just takes focus there. */
+function splitAfter(s: State, view: View): Pick<State, 'other' | 'focus'> {
+  if (!s.other) return { other: null, focus: 0 };
+  if (tabKey(view) === tabKey(s.other)) return { other: s.view, focus: s.focus === 0 ? 1 : 0 };
+  return { other: s.other, focus: s.focus };
+}
 
 export const actions = {
   setSnapshot: (snapshot: Snapshot) => set({ snapshot }),
@@ -97,7 +111,7 @@ export const actions = {
     // A view that lives in a popped-out window goes there (a SQL lookup runs in the popped-out SQL view), and that window comes to the front.
     const popped = POPOUT || view.kind === 'overview' ? null : poppedWindow(key);
     if (popped) { post({ t: 'go', view, to: key }); popped.focus(); return { paletteOpen: false }; }
-    if (view.kind === 'overview' || isPage(view)) { persistTabs(s.tabs, view); return { view, paletteOpen: false }; }
+    if (view.kind === 'overview' || isPage(view)) { persistTabs(s.tabs, view); const sp = splitAfter(s, view); persistSplit({ ...sp, splitRatio: s.splitRatio }); return { view, ...sp, paletteOpen: false }; }
     let tabs = s.tabs;
     const at = tabs.findIndex(t => t.key === key);
     const replaceAt = opts.replace ? tabs.findIndex(t => t.key === opts.replace) : -1;
@@ -105,16 +119,43 @@ export const actions = {
     else if (replaceAt >= 0) tabs = tabs.map((t, i) => i === replaceAt ? { key, view } : t);
     else tabs = [...tabs, { key, view }];
     persistTabs(tabs, view);
-    return { view, tabs, paletteOpen: false };
+    let sp = splitAfter(s, view);
+    // A tab replaced in place (resume → chat) that sat in the other pane stays there under its new view.
+    if (sp.other && replaceAt >= 0 && opts.replace === tabKey(s.other!)) sp = { other: view, focus: s.focus };
+    persistSplit({ ...sp, splitRatio: s.splitRatio });
+    return { view, tabs, ...sp, paletteOpen: false };
   }),
+  /** Opens a view in a split pane beside the current one (it becomes the focused pane). */
+  openSplit: (view: View) => set(s => {
+    if (POPOUT || view.kind === 'overview' || isPage(view)) return {};
+    const key = tabKey(view);
+    if (tabKey(s.view) === key) return {};
+    const tabs = s.tabs.some(t => t.key === key) ? s.tabs : [...s.tabs, { key, view }];
+    const sp = { other: s.view, focus: 1 as const };
+    persistTabs(tabs, view); persistSplit({ ...sp, splitRatio: s.splitRatio });
+    return { view, tabs, ...sp, paletteOpen: false };
+  }),
+  /** Closes the split, keeping the focused pane. */
+  closeSplit: () => set(s => { if (!s.other) return {}; persistSplit({ other: null, focus: 0, splitRatio: s.splitRatio }); return { other: null, focus: 0 }; }),
+  /** Moves focus to the other pane. */
+  focusPane: (i?: 0 | 1) => set(s => {
+    if (!s.other || (i != null && i === s.focus)) return {};
+    const sp = { other: s.view, focus: (s.focus === 0 ? 1 : 0) as 0 | 1 };
+    persistTabs(s.tabs, s.other); persistSplit({ ...sp, splitRatio: s.splitRatio });
+    return { view: s.other, ...sp };
+  }),
+  setSplitRatio: (r: number) => set(s => { const splitRatio = Math.min(0.8, Math.max(0.2, r)); persistSplit({ other: s.other, focus: s.focus, splitRatio }); return { splitRatio }; }),
   closeTab: (key: string) => set(s => {
     const i = s.tabs.findIndex(t => t.key === key);
     if (i < 0) return {};
     const tabs = s.tabs.filter(t => t.key !== key);
-    let view = s.view;
-    if (s.view.kind !== 'overview' && tabKey(s.view) === key) view = (tabs[i] || tabs[i - 1])?.view || { kind: 'overview' };
-    persistTabs(tabs, view);
-    return { tabs, view };
+    let view = s.view, other = s.other, focus = s.focus;
+    if (s.view.kind !== 'overview' && tabKey(s.view) === key) {
+      // With a split, the other pane takes over; without, the neighbouring tab does.
+      if (other) { view = other; other = null; focus = 0; } else view = (tabs[i] || tabs[i - 1])?.view || { kind: 'overview' };
+    } else if (other && tabKey(other) === key) { other = null; focus = 0; }
+    persistTabs(tabs, view); persistSplit({ other, focus, splitRatio: s.splitRatio });
+    return { tabs, view, other, focus };
   }),
   /** Drags a tab to just before or after another. */
   moveTab: (key: string, target: string, after: boolean) => set(s => {
@@ -128,7 +169,7 @@ export const actions = {
     persistTabs(tabs, s.view);
     return { tabs };
   }),
-  closeOtherTabs: (key: string) => set(s => { const tabs = s.tabs.filter(t => t.key === key); const view = tabs[0]?.view || { kind: 'overview' as const }; persistTabs(tabs, view); return { tabs, view }; }),
+  closeOtherTabs: (key: string) => set(s => { const tabs = s.tabs.filter(t => t.key === key); const view = tabs[0]?.view || { kind: 'overview' as const }; persistTabs(tabs, view); persistSplit({ other: null, focus: 0, splitRatio: s.splitRatio }); return { tabs, view, other: null, focus: 0 }; }),
   setTheme: (theme: Theme) => {
     write('fleet.theme.mode', theme);
     if (theme === 'system') { delete document.documentElement.dataset.theme; try { localStorage.removeItem('fleet.theme'); } catch {} }

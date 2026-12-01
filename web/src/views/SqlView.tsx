@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { confirmDialog } from '../components/Dialog';
 import { Activity, AlignLeft, CheckCheck, Undo2, Ban, ChevronDown, Columns3, Copy, Database, Download, Gauge, KeyRound, LayoutList, ListChecks, MessageSquareShare, Pencil, Play, PlayCircle, Plus, Rows3, Search, ShieldCheck, Table, X } from 'lucide-react';
 import type { SQLNamespace } from '@codemirror/lang-sql';
 import { api, type SqlTx, type SqlFk, type SqlLookup, type SqlSaved, type SqlSnippet, type SqlReference, type SqlRunRequest, type SqlValue, type SqlColumnInfo, type SqlHistoryEntry, type SqlInfo, type SqlSchema, type SqlTab } from '../lib/api';
@@ -183,9 +184,7 @@ export function SqlView({ lookup, open }: { lookup?: { name: string; value: stri
   const releaseTx = async (id: string, why: string): Promise<boolean> => {
     const t = txs[id];
     if (!t) return true;
-    if (!window.confirm(`${why}
-
-This tab has an open transaction on ${t.alias} (${t.statements} statement${t.statements === 1 ? '' : 's'}). It will be rolled back: nothing it changed is kept.`)) return false;
+    if (!await confirmDialog({ title: why, message: `This tab has an open transaction on ${t.alias} (${t.statements} statement${t.statements === 1 ? '' : 's'}). It will be rolled back: nothing it changed is kept.`, confirmLabel: 'Roll back and continue', danger: true })) return false;
     try { await api.sqlTxEnd(id, t.alias, 'rollback'); setTxs(x => ({ ...x, [id]: null })); actions.toast('Rolled back.'); return true; }
     catch (err: any) { actions.toast(err.message, 'error'); return false; }
   };
@@ -257,10 +256,10 @@ This tab has an open transaction on ${t.alias} (${t.statements} statement${t.sta
   }, [schema]);
 
   // Running.
-  const run = (limit: 'auto' | 'max' = 'auto', override?: { text: string; cursor: number; selection: null }) => {
+  const run = async (limit: 'auto' | 'max' = 'auto', override?: { text: string; cursor: number; selection: null }) => {
     if (!active || !alias) return;
     const pending = Object.keys(ui[active.id]?.edits || {}).length;
-    if (pending && !window.confirm(`Discard ${pending} unsaved change${pending === 1 ? '' : 's'} and run again?`)) return;
+    if (pending && !await confirmDialog({ title: `Discard ${pending} unsaved change${pending === 1 ? '' : 's'} and run again?`, confirmLabel: 'Discard and run', danger: true })) return;
     const snap = override || editors.current[active.id]?.snapshot();
     if (!snap) return;
     const req: SqlRunRequest = { alias: alias.alias, text: snap.text, cursor: snap.cursor, selection: snap.selection, db: active.db, limit };

@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef, useState, type FormEvent } from 'react';
+import { promptDialog } from '../components/Dialog';
 import { Download, MessageSquare, Pause, Play, Plus, Send, Square, Trash2 } from 'lucide-react';
 import { api, subscribe, type DialogueEvent, type DialogueStatus, type DialogueSummary, type Side } from '../lib/api';
 import { md } from '../lib/markdown';
@@ -49,7 +50,7 @@ export function DialogueView({ id }: { id: string }) {
   const act = (a: 'pause' | 'resume' | 'stop') => run(api.dialogueAction(id, a));
   const stop = () => { if (!confirmStop) { setConfirmStop(true); return; } setConfirmStop(false); act('stop'); };
   const remove = () => { if (!confirmRemove) { setConfirmRemove(true); return; } run(api.removeDialogue(id).then(() => actions.closeTab(tabKey({ kind: 'dialogue', id })))); };
-  const extend = () => { const n = Number(window.prompt('How many more rounds?', '2')); if (n > 0) run(api.extendDialogue(id, n)); };
+  const extend = async () => { const v = await promptDialog({ title: 'Extend the dialogue', label: 'How many more rounds?', value: '2', confirmLabel: 'Extend', validate: v => Number(v) > 0 ? null : 'Enter a number above zero' }); if (v) run(api.extendDialogue(id, Number(v))); };
   const steer = (e?: FormEvent) => { e?.preventDefault(); const t = note.trim(); if (!t) return; setNote(''); run(api.steerDialogue(id, t)); };
   const total = d.rounds * 2;
   const speaker = d.speaking ? d.participants.find(p => p.side === d.speaking) : null;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { confirmDialog } from '../components/Dialog';
 import { FileWarning, GitCompare, History as HistoryIcon, UserSearch, X } from 'lucide-react';
 import { api, type IdeLogEntry } from '../lib/api';
 import { actions } from '../lib/store';
@@ -114,9 +115,9 @@ export function IdeView({ root, open }: { root: string; open?: { path: string; l
   };
   const gitHooks = { onCommit: (sha: string, summary: string) => { showCommit(sha, summary); }, onDiff: () => { showWorking(); } };
 
-  const close = (path: string) => {
+  const close = async (path: string) => {
     const b = s.bufs.get(path);
-    if (b?.dirty && !window.confirm(`${path} has unsaved changes. Close it and lose them?`)) return;
+    if (b?.dirty && !await confirmDialog({ title: `Close ${path}?`, message: 'It has unsaved changes, which would be lost.', confirmLabel: 'Close and discard', danger: true })) return;
     closeFile(s, path);
   };
 

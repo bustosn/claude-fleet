@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, FolderGit2, GitBranch, House, MessageSquare, Terminal, Bot, SquareTerminal, X, Code2, FolderOpen, Copy, Plus, Send, Download, FolderInput } from 'lucide-react';
+import { Pencil, Check, CircleDot, ChevronDown, ChevronRight, FolderGit2, GitBranch, House, MessageSquare, Terminal, Bot, SquareTerminal, X, Code2, FolderOpen, Copy, Plus, Send, Download, FolderInput } from 'lucide-react';
 import { api } from '../lib/api';
 import type { Repo, Session, Worktree } from '../lib/api';
 import { shortPath, ticketKey } from '../lib/format';
 import { actions, useStore } from '../lib/store';
 import { openTerminal } from '../lib/terminal';
 import { useContextMenu, type MenuItem } from './ContextMenu';
-import { BackgroundCount } from './ui';
+import { BackgroundCount, UnreadDot } from './ui';
+import { InlineRename, saveRename } from './InlineRename';
+import { markRead, markUnread, useUnread } from '../lib/unread';
 import { exportConversation, forwardLastReply, openMove } from './SidebarDialogs';
 
 /** Repos → worktrees → the sessions living in each. The spine of the app. */
@@ -174,8 +176,15 @@ export function SessionRow({ session: s, indent }: { session: Session; indent: n
   const open = () => s.kind === 'dashboard' && s.chatId ? actions.go({ kind: 'chat', chatId: s.chatId, title: s.title }) : actions.go({ kind: 'session', id: s.id });
   const bg = useStore(st => st.snapshot?.chats.find(c => c.id === s.chatId)?.background.length ?? 0);
   const [menu, openMenu] = useContextMenu();
+  const unread = useUnread(s.chatId);
+  const [renaming, setRenaming] = useState(false);
+  const title = s.title || s.name || s.id;
+  const canRename = !!s.sessionId || s.kind === 'dashboard';
+  const startRename = () => s.sessionId ? setRenaming(true) : actions.toast('Send a first message before renaming; the session id does not exist yet.', 'error');
   const items: MenuItem[] = [
     { label: 'Open', icon: Icon, onSelect: open },
+    ...(canRename ? [{ label: 'Rename', icon: Pencil, onSelect: startRename }] : []),
+    ...(s.chatId ? [unread ? { label: 'Mark as read', icon: Check, onSelect: () => markRead(s.chatId) } : { label: 'Mark as unread', icon: CircleDot, onSelect: () => markUnread(s.chatId!) }] : []),
     { label: 'Open a terminal here', icon: SquareTerminal, onSelect: () => openTerminal(s.cwd), disabled: !s.cwd },
     ...(s.sessionId ? [
       { label: 'Move to project…', icon: FolderInput, onSelect: () => openMove(s.sessionId!, s.title || s.name, s.locatedBy === 'pinned' ? s.worktree : null) },
@@ -184,11 +193,13 @@ export function SessionRow({ session: s, indent }: { session: Session; indent: n
     ] : []),
     ...(s.chatId ? ['separator' as const, { label: 'End chat', icon: X, danger: true, onSelect: () => api.endChat(s.chatId!).then(() => actions.toast('Chat ended')).catch(e => actions.toast(e.message, 'error')) }] : []),
   ];
+  if (renaming) return <div className="row" style={{ paddingLeft: indent }}><InlineRename value={title} onCancel={() => setRenaming(false)} onSave={v => { setRenaming(false); saveRename(s.sessionId, v, title); }} /></div>;
   return (
     <>
-      <button className="row" style={{ paddingLeft: indent }} aria-current={selected ? 'true' : undefined} onClick={open} onContextMenu={e => openMenu(e, items)} title={`${s.title}\n${s.kind === 'dashboard' ? 'chat' : s.kind === 'background' ? 'background' : 'terminal'} · ${s.state}${s.locatedBy && s.locatedBy !== 'cwd' ? `\nplaced here by ${s.locatedBy}` : ''}`}>
+      <button className="row" style={{ paddingLeft: indent }} aria-current={selected ? 'true' : undefined} data-unread={unread || undefined} onClick={open} onDoubleClick={() => canRename && startRename()} onKeyDown={e => { if (e.key === 'F2' && canRename) { e.preventDefault(); startRename(); } }} onContextMenu={e => openMenu(e, items)} title={`${s.title}\n${s.kind === 'dashboard' ? 'chat' : s.kind === 'background' ? 'background' : 'terminal'} · ${s.state}${s.locatedBy && s.locatedBy !== 'cwd' ? `\nplaced here by ${s.locatedBy}` : ''}`}>
         <span className="dot" data-s={s.state} aria-hidden="true" />
         <span className={`grow ${quiet(s.state) ? 'text-fg-muted' : 'text-fg'}`}>{s.title || s.name || s.id}</span>
+        {unread && <UnreadDot />}
         <BackgroundCount n={bg} />
       </button>
       {menu}

@@ -3,6 +3,7 @@ import { ChevronRight, ClipboardCopy, Folder, Pencil, Play, Plus, Save, Search, 
 import type { SqlSaved, SqlSnippet } from '../lib/api';
 import { actions } from '../lib/store';
 import { useContextMenu } from '../components/ContextMenu';
+import { confirmDialog } from '../components/Dialog';
 import { copy } from './copy';
 
 /** The left pane's Saved mode: saved queries by folder, searchable by name, folder, ticket or SQL; and the snippets Tab expands. */
@@ -31,12 +32,12 @@ export function SavedPane({ saved, snippets, onOpen, onEdit, onDelete, onSaveCur
     { label: 'Edit name, folder, ticket…', icon: Pencil, onSelect: () => onEdit(s) },
     { label: 'Copy SQL', icon: ClipboardCopy, onSelect: async () => { await copy(s.sql); actions.toast('Copied'); } },
     'separator',
-    { label: 'Delete', icon: Trash2, danger: true, onSelect: () => { if (confirm(`Delete the saved query "${s.name}"?`)) onDelete(s); } },
+    { label: 'Delete', icon: Trash2, danger: true, onSelect: async () => { if (await confirmDialog({ title: `Delete the saved query "${s.name}"?`, confirmLabel: 'Delete', danger: true })) onDelete(s); } },
   ]);
   const snipMenu = (e: RMouseEvent, s: SqlSnippet) => openMenu(e, [
     { label: 'Insert', onSelect: () => onInsertSnippet(s) },
     { label: s.source === 'user' ? 'Edit' : 'Customize (saves your own copy)', icon: Pencil, onSelect: () => onEditSnippet(s.source === 'user' ? { ...s, editing: s.name } : { ...s }) },
-    ...(s.source === 'user' ? ['separator' as const, { label: 'Delete', icon: Trash2, danger: true, onSelect: () => { if (confirm(`Delete the snippet "${s.name}"?`)) onDeleteSnippet(s.name); } }] : []),
+    ...(s.source === 'user' ? ['separator' as const, { label: 'Delete', icon: Trash2, danger: true, onSelect: async () => { if (await confirmDialog({ title: `Delete the snippet "${s.name}"?`, confirmLabel: 'Delete', danger: true })) onDeleteSnippet(s.name); } }] : []),
   ]);
 
   return (

@@ -1,4 +1,6 @@
 import { useEffect, useReducer, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { promptDialog } from '../components/Dialog';
+import { EditableTitle, saveRename } from '../components/InlineRename';
 import { ArrowRight, Brain, Eye, Code2, ExternalLink, FileText, FolderOpen, Mic, MicOff, Paperclip, Pencil, Plug, Send, Square, Terminal as TerminalIcon, X } from 'lucide-react';
 import { api, subscribe, type Attachment, type ChatEvent, type FilePreview, type ChatSummary, type ChatStatus, type McpServerView, type MessageOrigin, type ModelOption, type SlashCommandView } from '../lib/api';
 import { rankCommands } from '../lib/commands';
@@ -331,7 +333,7 @@ function ChatPane({ chatId, draft, onRewound }: { chatId: string; draft: string;
 
   const rename = async () => {
     if (!s?.sessionId) { dispatch({ type: 'sys', text: 'Send a first message before renaming; the session id does not exist yet.', err: true }); return; }
-    const next = window.prompt('Rename conversation', title);
+    const next = await promptDialog({ title: 'Rename conversation', value: title, confirmLabel: 'Rename' });
     if (!next?.trim()) return;
     try { await api.rename(s.sessionId, next.trim()); actions.toast('Renamed'); } catch (err: any) { actions.toast(err.message, 'error'); }
   };
@@ -345,7 +347,7 @@ function ChatPane({ chatId, draft, onRewound }: { chatId: string; draft: string;
       {dragging && <div className="pointer-events-none absolute inset-2 z-20 grid place-items-center rounded-lg border-2 border-dashed border-accent bg-accent-soft/80 text-[13px] font-semibold">Drop to attach to your next message</div>}
       <header className="chat-head">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-semibold leading-5">{title}</div>
+          <div className="truncate text-[13px] font-semibold leading-5"><EditableTitle value={title} onSave={next => saveRename(s?.sessionId, next, title)} disabled={!s?.sessionId} /></div>
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-fg-faint mono">
             {s && s.sessionId && s.locatedBy !== 'cwd' ? <WorktreePicker sessionId={s.sessionId} worktree={s.worktree} locatedBy={s.locatedBy} /> : <span className="truncate">{s ? (s.repo ? `${s.repo} / ${s.branch || ''}` : shortPath(s.cwd)) : ''}</span>}
             {s && <><span aria-hidden="true">·</span><ModelPicker chatId={chatId} model={s.model} ready={initDone && state.status !== 'ended'} onError={msg => dispatch({ type: 'sys', text: msg, err: true })} /><span aria-hidden="true">·</span><EffortPicker chatId={chatId} effort={s.effort} ready={initDone && state.status !== 'ended'} onError={msg => dispatch({ type: 'sys', text: msg, err: true })} /><span aria-hidden="true">·</span><ModePicker chatId={chatId} mode={s.permissionMode} ready={initDone && state.status !== 'ended'} onError={msg => dispatch({ type: 'sys', text: msg, err: true })} /><span aria-hidden="true">·</span><McpPicker chatId={chatId} ready={initDone && state.status !== 'ended'} onError={msg => dispatch({ type: 'sys', text: msg, err: true })} /></>}

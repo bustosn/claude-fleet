@@ -4,6 +4,7 @@ import { api, type SqlColumnInfo, type SqlHistoryEntry, type SqlColumnHit, type 
 import { age } from '../lib/format';
 import { actions } from '../lib/store';
 import { useContextMenu } from '../components/ContextMenu';
+import { confirmDialog } from '../components/Dialog';
 import { copy } from './copy';
 import { TableInfo } from './TableInfo';
 
@@ -246,7 +247,7 @@ function Lookups({ lookups, onLookup, onEdit, onDelete, currentSql, alias }: { l
               {l.source === 'user'
                 ? <button type="button" className="iconbtn h-5 w-5" title="Edit" aria-label={`Edit ${l.name}`} onClick={() => onEdit({ ...l, editing: l.name })}><Pencil size={11} /></button>
                 : <button type="button" className="iconbtn h-5 w-5" title="Customize: saves your own copy under the same name" aria-label={`Customize ${l.name}`} onClick={() => onEdit({ ...l })}><Copy size={11} /></button>}
-              {l.source === 'user' && <button type="button" className="iconbtn h-5 w-5" title="Delete" aria-label={`Delete ${l.name}`} onClick={() => { if (confirm(`Delete the lookup "${l.name}"?`)) onDelete(l.name); }}><Trash2 size={11} /></button>}
+              {l.source === 'user' && <button type="button" className="iconbtn h-5 w-5" title="Delete" aria-label={`Delete ${l.name}`} onClick={async () => { if (await confirmDialog({ title: `Delete the lookup "${l.name}"?`, confirmLabel: 'Delete', danger: true })) onDelete(l.name); }}><Trash2 size={11} /></button>}
             </span>
           </div>
           <div className="flex gap-1">

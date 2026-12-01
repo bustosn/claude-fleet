@@ -71,6 +71,8 @@ button:disabled { cursor: default; }
 .row { display: flex; align-items: center; gap: 8px; height: var(--row); padding: 0 8px; border-radius: var(--radius); min-width: 0; width: 100%; text-align: left; transition: background 0.12s var(--ease); }
 .row:hover { background: var(--hover); }
 .row[aria-current="true"], .row.is-selected { background: var(--selected); box-shadow: inset 2px 0 0 var(--accent); }
+.unread-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.row[data-unread] .grow, .tab[data-unread] .grow { font-weight: 650; color: var(--fg); }
 .row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A row with a title and a subtitle line: grows to fit both instead of overflowing into the next row. */
 /* The sidebar is a dense list: shorter rows, smaller dots, idle dots faded. */
