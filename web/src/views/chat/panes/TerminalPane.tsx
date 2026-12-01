@@ -3,7 +3,8 @@ import { Terminal as TerminalIcon } from 'lucide-react';
 import { api } from '../../../lib/api';
 import { useStore } from '../../../lib/store';
 import { TerminalView } from '../../TerminalView';
-import type { PaneChat, PaneDef } from './paneTypes';
+import type { PaneChat } from './paneTypes';
+import { registerPane } from '../Panes';
 
 // One shell per chat, started the first time the pane opens. The id is kept here, outside React, so closing and reopening the pane
 // finds the same shell again (the server keeps it running and replays its scrollback when the view attaches).
@@ -41,4 +42,4 @@ export function TerminalPane({ chat }: { chat: PaneChat }) {
   return <TerminalView id={id} pane={{ chatId: chat.id }} />;
 }
 
-export const terminalPane: PaneDef = { id: 'terminal', label: 'Terminal', icon: TerminalIcon, shortcut: 'Ctrl+`', render: chat => <TerminalPane chat={chat} /> };
+registerPane({ id: 'terminal', label: 'Terminal', icon: TerminalIcon, shortcut: 'Alt+T', order: 30, render: ctx => ctx.summary?.cwd ? <TerminalPane chat={{ id: ctx.chatId, cwd: ctx.summary.cwd }} /> : null });
