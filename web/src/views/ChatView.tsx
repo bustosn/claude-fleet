@@ -21,6 +21,7 @@ import { CodeTextarea, type CodeTextareaHandle } from '../components/CodeTextare
 import { ALL_MODES, ContextPopover, DiffView, EFFORTS, FileMenu, MODES, PermissionCard, BackgroundBar, TaskRow, TodoPanel, type TaskEntry } from './chatParts';
 import { MessageActions, RewindPicker, useEditLast, type Prompt } from './chat/Rewind';
 import { ForkButton } from './chat/Fork';
+import { ArtifactsButton } from './chat/Artifacts';
 import { MsgMeta } from './chat/MsgMeta';
 import { FindBar, useFind } from './chat/find';
 import { FocusLine, focusItems } from './chat/focus';
@@ -367,6 +368,7 @@ function ChatPane({ chatId, draft, onRewound }: { chatId: string; draft: string;
           </div>
         </div>
         <PaneButtons ctx={paneCtx} />
+        <ArtifactsButton entries={state.entries} />
         <Status state={state.status} />
         <button className="btn sm ghost" onClick={cycleViewMode} title={`${VIEW_MODES.find(m => m.value === viewMode)!.hint}. ${MOD}O cycles Normal, Verbose and Focus.`}><Eye size={13} aria-hidden="true" /> {VIEW_MODES.find(m => m.value === viewMode)!.label}</button>
         <button className="btn sm ghost" onClick={rename} title="Rename"><Pencil size={13} aria-hidden="true" /> Rename</button>
