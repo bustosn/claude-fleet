@@ -79,7 +79,7 @@ export function SqlView({ lookup, open }: { lookup?: { name: string; value: stri
   const [statsCol, setStatsCol] = useState<number | null>(null);
   const pinCount = useRef(0);
   // An edit or delete being previewed and then run: the statements the server built, and how each went.
-  const [editPrev, setEditPrev] = useState<{ key: string; kind: 'save' | 'delete'; title: string; verb: string; alias: string; bodies: { ri: number; body: Parameters<typeof api.sqlEdit>[0] }[]; items: EditItem[]; loading: boolean; error: string | null } | null>(null);
+  const [editPrev, setEditPrev] = useState<{ key: string; kind: 'save' | 'delete'; title: string; verb: string; alias: string; readOnly: boolean; bodies: { ri: number; body: Parameters<typeof api.sqlEdit>[0] }[]; items: EditItem[]; loading: boolean; error: string | null } | null>(null);
   const [saved, setSaved] = useState<SqlSaved[]>([]);
   const [snippets, setSnippets] = useState<SqlSnippet[]>([]);
   const [saveEdit, setSaveEdit] = useState<(Partial<SqlSaved> & { sql: string; tab?: string }) | null>(null);
@@ -416,14 +416,15 @@ WHERE ${r.column} = ${keyLiteral(refsOf.value)}` });
     if (opts.run) setTimeout(() => runTab(t.id), 60);
   };
 
-  // Editing in place, dev only. The result must be one table with its whole primary key in it (shared/resultIdentity); the server decides again
-  // on every save: it refuses prod outright and builds each statement itself from the key.
+  // Editing in place. The result must be one table with its whole primary key in it (shared/resultIdentity); the server decides again
+  // on every save and builds each statement itself from the key. On prod the edits are drafts: the server only builds the statements
+  // to show (and refuses to run them), so the change can be handed to someone with write access.
   const editInfo = useMemo(() => {
-    if (!result || !alias || alias.prod || !active || vk !== active.id || result.status !== 'done' || !result.columns.length) return null;
+    if (!result || !alias || !active || vk !== active.id || result.status !== 'done' || !result.columns.length) return null;
     const first = result.columns.find(c => c.db && c.table);
     const meta = first ? peekMeta(alias.alias, first.db!, first.table) : undefined;
     return meta ? editTarget(result.statement, result.columns, meta.pk) : null;
-  }, [result?.version, result?.status, alias?.alias, alias?.prod, vk, active?.id, metaTick]);
+  }, [result?.version, result?.status, alias?.alias, vk, active?.id, metaTick]);
   const pendingCount = Object.keys(tui.edits).length;
   const colName = (i: number) => columns[i].orgName || columns[i].name;
   const setEdit = (ri: number, c: number, v: SqlValue | undefined) => setUi(u => {
@@ -433,10 +434,10 @@ WHERE ${r.column} = ${keyLiteral(refsOf.value)}` });
   });
   const openEditPreview = async (kind: 'save' | 'delete', bodies: { ri: number; body: Parameters<typeof api.sqlEdit>[0] }[], title: string, verb: string) => {
     if (!alias) return;
-    setEditPrev({ key: vk, kind, title, verb, alias: alias.alias, bodies, items: [], loading: true, error: null });
+    setEditPrev({ key: vk, kind, title, verb, alias: alias.alias, readOnly: alias.prod, bodies, items: [], loading: true, error: null });
     try {
       const rs = await Promise.all(bodies.map(b => api.sqlEdit({ ...b.body, dryRun: true })));
-      setEditPrev(p => p && { ...p, loading: false, items: rs.map(r => ({ sql: r.sql, matches: r.matches, status: 'preview' as const })) });
+      setEditPrev(p => p && { ...p, loading: false, readOnly: p.readOnly || rs.some(r => r.readOnly), items: rs.map(r => ({ sql: r.sql, matches: r.matches, status: 'preview' as const })) });
     } catch (err: any) { setEditPrev(p => p && { ...p, loading: false, error: err.message }); }
   };
   const saveEdits = () => {
@@ -445,18 +446,18 @@ WHERE ${r.column} = ${keyLiteral(refsOf.value)}` });
     const byRow: Record<number, Record<string, SqlValue>> = {};
     for (const [k, v] of Object.entries(tui.edits)) { const [ri, c] = k.split(':').map(Number); (byRow[ri] ||= {})[colName(c)] = v; }
     const bodies = Object.entries(byRow).map(([ri, set]) => ({ ri: Number(ri), body: { alias: alias.alias, op: 'update' as const, db: t.db, table: t.table, pk: Object.fromEntries(t.pk.map(i => [colName(i), result.rows[Number(ri)][i]])), set, dryRun: true } }));
-    openEditPreview('save', bodies, `Save ${pendingCount} change${pendingCount === 1 ? '' : 's'} to ${t.table}`, `Save ${bodies.length} row${bodies.length === 1 ? '' : 's'}`);
+    openEditPreview('save', bodies, `${alias.prod ? 'Change' : 'Save'} ${pendingCount} value${pendingCount === 1 ? '' : 's'} in ${t.table}`, `Save ${bodies.length} row${bodies.length === 1 ? '' : 's'}`);
   };
   const deleteRow = (ri: number) => {
     const t = editInfo?.target;
     if (!t || !result || !alias) return;
-    if (pendingCount) { actions.toast('Save or discard the unsaved changes first.', 'error'); return; }
+    if (pendingCount && !alias.prod) { actions.toast('Save or discard the unsaved changes first.', 'error'); return; }
     openEditPreview('delete', [{ ri, body: { alias: alias.alias, op: 'delete', db: t.db, table: t.table, pk: Object.fromEntries(t.pk.map(i => [colName(i), result.rows[ri][i]])), dryRun: true } }], `Delete a row from ${t.table}`, 'Delete row');
   };
   // Runs the previewed statements one by one; a failure stops the rest, and what was saved stays saved (and shows in the grid).
   const confirmEdit = async () => {
     const p = editPrev;
-    if (!p) return;
+    if (!p || p.readOnly) return;
     const mark = (i: number, patch: Partial<EditItem>) => setEditPrev(x => x && { ...x, items: x.items.map((it, j) => j === i ? { ...it, ...patch } : it) });
     for (let i = 0; i < p.bodies.length; i++) {
       const { ri, body } = p.bodies[i];
@@ -773,7 +774,7 @@ Double-click to rename; right-click for more`}>
                       {tui.filter && <button aria-label="Clear filter" onClick={() => patchUi(vk, { filter: '' })}><X size={11} /></button>}
                     </div>
                     <button className="btn sm ghost" onClick={columnsMenu}><Columns3 size={13} aria-hidden="true" /> Columns{tui.hidden.length ? ` · ${tui.hidden.length} hidden` : ''}</button>
-                    {editInfo?.target && <EditBar count={pendingCount} table={editInfo.target.table} onSave={saveEdits} onDiscard={() => patchUi(vk, { edits: {} })} />}
+                    {editInfo?.target && <EditBar count={pendingCount} table={editInfo.target.table} readOnly={!!alias?.prod} onSave={saveEdits} onDiscard={() => patchUi(vk, { edits: {} })} />}
                     {tui.sort && <button className="chip" onClick={() => patchUi(vk, { sort: null })} title="Clear sort">sorted by {columns[tui.sort.col]?.name} {tui.sort.dir > 0 ? '↑' : '↓'} ×</button>}
                     <span className="grow" />
                     {tui.filter && <span className="num text-[11px] text-fg-muted">{order.length.toLocaleString()} of {result.rows.length.toLocaleString()}</span>}
@@ -789,7 +790,7 @@ Double-click to rename; right-click for more`}>
                     onHide={c => patchUi(vk, { hidden: [...tui.hidden, c] })} onShowAll={() => patchUi(vk, { hidden: [] })} onFilter={f => patchUi(vk, { filter: f })}
                     onOpenCell={(row, col) => setCell({ tab: vk, row, col })} onRecord={row => patchUi(vk, { mode: 'record', record: Math.max(0, order.indexOf(row)) })}
                     keys={keys} onFollow={follow} onReferencedBy={(target, value) => alias && setRefsOf({ alias: alias.alias, prod: alias.prod, target, value })} onStats={setStatsCol}
-                    edit={editInfo?.target ? { editable: editInfo.target.editable, pending: tui.edits, onChange: setEdit, onDelete: deleteRow } : undefined} />
+                    edit={editInfo?.target ? { readOnly: !!alias?.prod, editable: editInfo.target.editable, pending: tui.edits, onChange: setEdit, onDelete: deleteRow } : undefined} />
                   : <RecordView columns={columns} row={recordRow} position={recordPos} count={order.length} onMove={to => patchUi(vk, { record: to, selection: null })}
                     onOpenCell={col => { const row = result.rows.indexOf(recordRow!); if (row >= 0) setCell({ tab: vk, row, col }); }}
                     keys={keys} onFollow={follow} onReferencedBy={(target, value) => alias && setRefsOf({ alias: alias.alias, prod: alias.prod, target, value })} />}
@@ -813,7 +814,7 @@ Double-click to rename; right-click for more`}>
         onSaved={(all, id) => { setSaved(all); const s = all.find(x => x.id === id); if (saveEdit.tab && s) patchTab(saveEdit.tab, { savedId: s.id, title: s.name }); actions.toast(`Saved ${s?.name || ''}`); }} />}
       {snippetEdit && <SnippetEditor initial={snippetEdit} onClose={() => setSnippetEdit(null)} onSaved={setSnippets} />}
       {ask && <ParamsDialog params={ask.params} statement={ask.statement} onClose={() => setAsk(null)} onRun={values => { const a = ask; setAsk(null); if (a.script) scriptFlow(a.script, values); else launch(a.tab, { ...a.req, params: values }, a.markErrors); }} />}
-      {editPrev && <EditPreview alias={editPrev.alias} title={editPrev.title} verb={editPrev.verb} items={editPrev.items} loading={editPrev.loading} error={editPrev.error}
+      {editPrev && <EditPreview alias={editPrev.alias} title={editPrev.title} verb={editPrev.verb} readOnly={editPrev.readOnly} items={editPrev.items} loading={editPrev.loading} error={editPrev.error}
         onConfirm={confirmEdit} onClose={() => setEditPrev(null)} />}
       {scriptAsk && <ConfirmWrite reason={`This script changes data on ${scriptAsk.alias}: ${scriptAsk.writes.length} of its ${scriptAsk.stmts.length} statements write, and the ones that run commit one by one. It stops at the first error, and what already ran stays.`}
         statement={scriptAsk.writes.join(';\n\n')} alias={scriptAsk.alias} onClose={() => setScriptAsk(null)}
@@ -848,13 +849,13 @@ function StatusBar({ alias, db, result, autoLimit, maxRows, onCancel, onRunMax }
 
 function EmptyResult({ history, onOpen, autoLimit }: { history: SqlHistoryEntry[]; onOpen: (h: SqlHistoryEntry) => void; autoLimit: number }) {
   const keys: [string[], string][] = [[['Ctrl', 'Enter'], 'run the statement under the cursor'], [['Ctrl', 'Shift', 'Enter'], 'run with the bigger row cap'], [['Ctrl', 'Shift', 'E'], 'EXPLAIN it'],
-    [['Ctrl', 'Shift', 'F'], 'format'], [['Alt', 'R'], 'grid or record view'], [['Ctrl', 'click'], 'open the row a key cell points at'], [['Alt', 'Enter'], 'run every statement as a script'], [['Alt', 'P'], 'pin this result'], [['F2'], 'edit the selected cell (dev results of one table)'], [['Alt', 'S'], 'preview and save cell edits'], [['Alt', '[ ]'], 'switch result tabs'], [['Ctrl', 'S'], 'save the query'], [['Tab'], 'after a snippet name (cbj, case, hist) expands it'], [['Alt', 'T'], 'new tab'], [['Alt', 'W'], 'close tab'], [['Esc'], 'cancel a running query']];
+    [['Ctrl', 'Shift', 'F'], 'format'], [['Alt', 'R'], 'grid or record view'], [['Ctrl', 'click'], 'open the row a key cell points at'], [['Alt', 'Enter'], 'run every statement as a script'], [['Alt', 'P'], 'pin this result'], [['F2'], 'edit the selected cell (results of one table; on prod it only drafts)'], [['Alt', 'S'], 'preview and save cell edits (prod: show the SQL)'], [['Alt', '[ ]'], 'switch result tabs'], [['Ctrl', 'S'], 'save the query'], [['Tab'], 'after a snippet name (cbj, case, hist) expands it'], [['Alt', 'T'], 'new tab'], [['Alt', 'W'], 'close tab'], [['Esc'], 'cancel a running query']];
   return (
     <div className="m-auto grid max-w-[560px] gap-4 p-6 text-[12px] text-fg-muted">
       <div className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1.5">
         {keys.map(([k, what]) => <div key={what} className="contents"><span className="flex gap-1">{k.map(x => <Kbd key={x}>{x}</Kbd>)}</span><span>{what}</span></div>)}
       </div>
-      <div className="text-fg-faint">Prod connections are read-only. Dev connections run anything, each statement committed as it runs unless you START TRANSACTION (then nothing is kept until COMMIT), and ask first before an UPDATE or DELETE with no WHERE, a TRUNCATE or a DROP. A SELECT without a LIMIT gets LIMIT {autoLimit}.</div>
+      <div className="text-fg-faint">Prod connections are read-only: cell edits there show the UPDATE that would make them, and nothing runs. Dev connections run anything, each statement committed as it runs unless you START TRANSACTION (then nothing is kept until COMMIT), and ask first before an UPDATE or DELETE with no WHERE, a TRUNCATE or a DROP. A SELECT without a LIMIT gets LIMIT {autoLimit}.</div>
       {history.length > 0 && <div className="grid gap-1">
         <div className="section-title !m-0 !h-auto !p-0"><LayoutList size={11} aria-hidden="true" /> Recent on this connection</div>
         {history.map(h => <button key={h.at} className="sql-hist" onClick={() => onOpen(h)}><div className="text-[10.5px] text-fg-faint">{age(h.at)} ago</div><div className="sql-hist-sql">{h.sql}</div></button>)}

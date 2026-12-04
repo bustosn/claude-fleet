@@ -53,9 +53,9 @@ interface Props {
   keys?: { fk: (col: number) => SqlFk | null; pk: (col: number) => { db: string; table: string; column: string } | null };
   /** Distinct values and counts for one column (ColumnStats). */
   onStats?: (col: number) => void;
-  /** Editing in place (dev, one table, key in the result): which columns take edits, the edits so far keyed "row:col" (row = index into `rows`),
-   *  a change (undefined reverts it) and a row delete. Absent when the result cannot be edited. */
-  edit?: { editable: boolean[]; pending: Record<string, SqlValue>; onChange: (row: number, col: number, v: SqlValue | undefined) => void; onDelete: (row: number) => void };
+  /** Editing in place (one table, key in the result): which columns take edits, the edits so far keyed "row:col" (row = index into `rows`),
+   *  a change (undefined reverts it) and a row delete. `readOnly` (prod): edits are drafts and a delete only shows its SQL. Absent when the result cannot be edited. */
+  edit?: { readOnly?: boolean; editable: boolean[]; pending: Record<string, SqlValue>; onChange: (row: number, col: number, v: SqlValue | undefined) => void; onDelete: (row: number) => void };
   onFollow?: (fk: SqlFk, v: SqlValue) => void; onReferencedBy?: (target: { db: string; table: string; column: string }, v: SqlValue) => void;
 }
 
@@ -157,7 +157,7 @@ export function ResultGrid({ columns, rows, version, order, visible, sort, onSor
         { label: 'Set to NULL', onSelect: () => edit.onChange(ri, c, null) },
         ...(key in edit.pending ? [{ label: 'Revert this edit', icon: Undo2, onSelect: () => edit.onChange(ri, c, undefined) }] : []),
       ] : []),
-      { label: 'Delete row…', icon: Trash2, danger: true, onSelect: () => edit.onDelete(ri) },
+      { label: edit.readOnly ? 'Delete row (show SQL)…' : 'Delete row…', icon: Trash2, danger: true, onSelect: () => edit.onDelete(ri) },
       'separator',
     ];
     const nav: MenuItem[] = [
@@ -193,7 +193,7 @@ export function ResultGrid({ columns, rows, version, order, visible, sort, onSor
       { label: 'Copy row as JSON', icon: Braces, onSelect: async () => toast(await copy(rowJson(visCols(), visible.map(i => rows[ri][i]))), 'row as JSON') },
       'separator',
       { label: 'Show row as record', icon: Rows3, onSelect: () => onRecord(ri) },
-      ...(edit ? ['separator' as const, { label: 'Delete row…', icon: Trash2, danger: true, onSelect: () => edit.onDelete(ri) }] : []),
+      ...(edit ? ['separator' as const, { label: edit.readOnly ? 'Delete row (show SQL)…' : 'Delete row…', icon: Trash2, danger: true, onSelect: () => edit.onDelete(ri) }] : []),
     ]);
   };
   const headMenu = (e: RMouseEvent, c: number) => {
