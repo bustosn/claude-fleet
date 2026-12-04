@@ -61,3 +61,14 @@ test('not editable: joins, grouping, aggregates, subqueries, unions, missing or 
   // The same column twice is ambiguous.
   assert.deepEqual(editTarget('SELECT id, note, note AS n2 FROM t', [col('id'), col('note'), { ...col('note'), name: 'n2' }], ['id']).target?.editable, [false, false, false]);
 });
+
+test('rows that get the same change share one statement, keyed IN and limited to their count', () => {
+  const r = buildEdit({ op: 'update', db: 'cb911', table: 't', pk: [{ id: 149269 }, { id: 149270 }, { id: 149271 }], set: { note: '1' } }, cols, ['id']);
+  assert.equal(r.sql, "UPDATE `cb911`.`t` SET `note` = '1' WHERE `id` IN (149269, 149270, 149271) LIMIT 3");
+  assert.equal(r.countSql, 'SELECT COUNT(*) AS n FROM `cb911`.`t` WHERE `id` IN (149269, 149270, 149271)');
+  assert.equal(r.rows, 3);
+  assert.equal(buildEdit({ op: 'update', db: 'd', table: 't', pk: [{ id: 1 }, { id: 1 }], set: { note: 'n' } }, cols, ['id']).sql, "UPDATE `d`.`t` SET `note` = 'n' WHERE `id` = 1 LIMIT 1");
+  assert.equal(buildEdit({ op: 'delete', db: 'd', table: 't', pk: [{ a: 1, b: 'x' }, { a: 2, b: "y'" }] }, ['a', 'b'], ['a', 'b']).sql, "DELETE FROM `d`.`t` WHERE (`a`, `b`) IN ((1, 'x'), (2, 'y\\'')) LIMIT 2");
+  assert.throws(() => buildEdit({ op: 'update', db: 'd', table: 't', pk: [{ id: 1 }, { id: null }], set: { note: 'n' } }, cols, ['id']), /NULL/);
+  assert.throws(() => buildEdit({ op: 'update', db: 'd', table: 't', pk: [], set: { note: 'n' } }, cols, ['id']), /No row/);
+});
