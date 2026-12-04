@@ -409,24 +409,25 @@ export class SqlManager {
   /** Changes one row on a dev connection. The statement is built here from the table's primary key (information_schema) and the values;
    *  nothing the browser wrote is run. `dryRun` returns the statement for the preview. On prod only the dry run is allowed: the statement comes
    *  back marked `readOnly` so the change can be handed to someone with write access, and a real run is refused before anything else.
-   *  A real run first counts the rows the key matches (it must be exactly one), then goes through run(): the dev classifier, auto-commit, history. */
-  async applyEdit(alias: string, e: EditSpec, dryRun: boolean): Promise<{ sql: string; matches: number | null; affected: number | null; readOnly: boolean }> {
+   *  A real run first counts the rows the keys match (exactly one each), then goes through run(): the dev classifier, auto-commit, history. */
+  async applyEdit(alias: string, e: EditSpec, dryRun: boolean): Promise<{ sql: string; rows: number; matches: number | null; affected: number | null; readOnly: boolean }> {
     const a = this.alias(alias);
     if (a.prod && !dryRun) throw new Error(`${a.alias} is a production reader: it is read-only, and rows cannot be edited there.`);
     const meta = await this.tableMeta(a.alias, e.db, e.table);
     if (meta.type === 'view') throw new Error(`${e.table} is a view; edit the table behind it.`);
     const cols = await this.tableColumns(a.alias, meta.db, meta.table);
-    const { sql, countSql } = buildEdit({ ...e, db: meta.db, table: meta.table }, cols.map(c => c.name), meta.pk);
+    const { sql, countSql, rows } = buildEdit({ ...e, db: meta.db, table: meta.table }, cols.map(c => c.name), meta.pk);
     const [row] = await this.queryAll<{ n: number | string }>(a, countSql);
     const matches = Number(row?.n);
-    if (dryRun) return { sql, matches, affected: null, readOnly: a.prod };
-    if (matches !== 1) throw new Error(matches === 0 ? 'No row has that key any more. Run the query again.' : `That key matches ${matches} rows, not one. Nothing was changed.`);
+    if (dryRun) return { sql, rows, matches, affected: null, readOnly: a.prod };
+    if (matches !== rows) throw new Error(matches === 0 ? `No row has ${rows === 1 ? 'that key' : 'those keys'} any more. Run the query again.`
+      : `${rows === 1 ? 'That key matches' : `Those ${rows} keys match`} ${matches} rows, not ${rows}. Nothing was changed.`);
     let affected: number | null = null, error: string | null = null;
     await this.run({ alias: a.alias, text: sql, cursor: 0, confirm: false }, ev => {
       if (ev.t === 'done') affected = ev.affected; else if (ev.t === 'error') error = ev.message;
     });
     if (error) throw new Error(error);
-    return { sql, matches, affected, readOnly: false };
+    return { sql, rows, matches, affected, readOnly: false };
   }
 
   /** A read run again for an export: up to sql.exportMaxRows rows, read-only even on dev, through run() like any statement (classifier, READ ONLY

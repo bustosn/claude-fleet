@@ -141,8 +141,8 @@ export const api = {
   sqlSnippets: () => j<SqlSnippet[]>('/api/sql/snippets'),
   sqlSaveSnippet: (name: string, v: Partial<SqlSnippet> & { rename?: string }) => j<SqlSnippet[]>(`/api/sql/snippets/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(v) }),
   sqlDeleteSnippet: (name: string) => j<SqlSnippet[]>(`/api/sql/snippets/${encodeURIComponent(name)}`, { method: 'DELETE' }),
-  sqlEdit: (body: { alias: string; op: 'update' | 'delete'; db: string; table: string; pk: Record<string, SqlValue>; set?: Record<string, SqlValue>; dryRun: boolean }) =>
-    post<{ sql: string; matches: number | null; affected: number | null; readOnly: boolean }>('/api/sql/edit', body),
+  sqlEdit: (body: { alias: string; op: 'update' | 'delete'; db: string; table: string; pk: Record<string, SqlValue> | Record<string, SqlValue>[]; set?: Record<string, SqlValue>; dryRun: boolean }) =>
+    post<{ sql: string; rows: number; matches: number | null; affected: number | null; readOnly: boolean }>('/api/sql/edit', body),
   sqlTabs: () => j<SqlTab[]>('/api/sql/tabs'),
   sqlSaveTabs: (tabs: SqlTab[]) => j<{ ok: true }>('/api/sql/tabs', { method: 'PUT', body: JSON.stringify({ tabs }) }),
   sqlHistory: () => j<SqlHistoryEntry[]>('/api/sql/history'),

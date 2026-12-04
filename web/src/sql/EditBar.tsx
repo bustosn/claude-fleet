@@ -3,8 +3,9 @@ import { ClipboardCopy, Code2, Lock, Pencil, Save, Undo2 } from 'lucide-react';
 import { actions } from '../lib/store';
 import { copy } from './copy';
 
-/** One statement the server built from an edit: what it runs, how many rows the key matched (the server insists on exactly one), and how it went. */
-export interface EditItem { sql: string; matches: number | null; status: 'preview' | 'running' | 'done' | 'failed'; error?: string }
+/** One statement the server built from an edit: what it runs, how many rows it is for, how many its keys matched (the server insists they
+ *  agree), and how it went. */
+export interface EditItem { sql: string; rows: number; matches: number | null; status: 'preview' | 'running' | 'done' | 'failed'; error?: string }
 
 /** Shown above an editable result: how many changes are waiting, and the buttons that act on them. On a read-only (prod) connection the
  *  edits are only drafts: the button shows the statements that would make them, and nothing is saved. */
@@ -34,7 +35,7 @@ export function EditPreview({ alias, title, verb, readOnly, items, loading, erro
   // Copy is disabled while the statements load, so the dialog opens with focus elsewhere; it moves to Copy once there is something to copy.
   useEffect(() => { if (readOnly && !loading && items.length) copyBtn.current?.focus(); }, [readOnly, loading, items.length]);
   const running = items.some(i => i.status === 'running'), done = items.length > 0 && items.every(i => i.status === 'done');
-  const odd = items.some(i => i.matches !== 1);
+  const odd = items.some(i => i.matches !== i.rows);
   const can = !readOnly && !loading && !running && !done && !odd && !!items.length;
   const copyAll = async () => {
     const ok = await copy(items.map(i => `${i.sql};`).join('\n'));
@@ -54,8 +55,8 @@ export function EditPreview({ alias, title, verb, readOnly, items, loading, erro
           <div key={i} className={`rounded-lg border bg-raised ${readOnly ? 'border-crit' : 'border-line'}`}>
             <pre className={`sql-pre !py-2 text-[11.5px] ${readOnly ? 'text-crit' : ''}`}>{it.sql}</pre>
             <div className="flex items-center gap-2 border-t border-line px-3 py-1 text-[11px]">
-              {it.matches === 1 ? <span className="text-fg-muted">the key matches 1 row</span>
-                : <span className="text-crit">the key matches {it.matches ?? '?'} rows; {readOnly ? 'run the query again before handing this over' : 'nothing will run'}</span>}
+              {it.matches === it.rows ? <span className="text-fg-muted">{it.rows === 1 ? 'the key matches 1 row' : `the keys match all ${it.rows} rows`}</span>
+                : <span className="text-crit">{it.rows === 1 ? 'the key matches' : `the ${it.rows} keys match`} {it.matches ?? '?'} rows; {readOnly ? 'run the query again before handing this over' : 'nothing will run'}</span>}
               <span className="grow" />
               {it.status === 'running' && <span className="text-fg-muted">running…</span>}
               {it.status === 'done' && <span className="text-good">saved</span>}

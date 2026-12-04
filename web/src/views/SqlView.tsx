@@ -79,7 +79,7 @@ export function SqlView({ lookup, open }: { lookup?: { name: string; value: stri
   const [statsCol, setStatsCol] = useState<number | null>(null);
   const pinCount = useRef(0);
   // An edit or delete being previewed and then run: the statements the server built, and how each went.
-  const [editPrev, setEditPrev] = useState<{ key: string; kind: 'save' | 'delete'; title: string; verb: string; alias: string; readOnly: boolean; bodies: { ri: number; body: Parameters<typeof api.sqlEdit>[0] }[]; items: EditItem[]; loading: boolean; error: string | null } | null>(null);
+  const [editPrev, setEditPrev] = useState<{ key: string; kind: 'save' | 'delete'; title: string; verb: string; alias: string; readOnly: boolean; bodies: { ris: number[]; body: Parameters<typeof api.sqlEdit>[0] }[]; items: EditItem[]; loading: boolean; error: string | null } | null>(null);
   const [saved, setSaved] = useState<SqlSaved[]>([]);
   const [snippets, setSnippets] = useState<SqlSnippet[]>([]);
   const [saveEdit, setSaveEdit] = useState<(Partial<SqlSaved> & { sql: string; tab?: string }) | null>(null);
@@ -432,12 +432,12 @@ WHERE ${r.column} = ${keyLiteral(refsOf.value)}` });
     if (v === undefined) delete edits[k]; else edits[k] = v;
     return { ...u, [vk]: { ...cur, edits } };
   });
-  const openEditPreview = async (kind: 'save' | 'delete', bodies: { ri: number; body: Parameters<typeof api.sqlEdit>[0] }[], title: string, verb: string) => {
+  const openEditPreview = async (kind: 'save' | 'delete', bodies: { ris: number[]; body: Parameters<typeof api.sqlEdit>[0] }[], title: string, verb: string) => {
     if (!alias) return;
     setEditPrev({ key: vk, kind, title, verb, alias: alias.alias, readOnly: alias.prod, bodies, items: [], loading: true, error: null });
     try {
       const rs = await Promise.all(bodies.map(b => api.sqlEdit({ ...b.body, dryRun: true })));
-      setEditPrev(p => p && { ...p, loading: false, readOnly: p.readOnly || rs.some(r => r.readOnly), items: rs.map(r => ({ sql: r.sql, matches: r.matches, status: 'preview' as const })) });
+      setEditPrev(p => p && { ...p, loading: false, readOnly: p.readOnly || rs.some(r => r.readOnly), items: rs.map(r => ({ sql: r.sql, rows: r.rows, matches: r.matches, status: 'preview' as const })) });
     } catch (err: any) { setEditPrev(p => p && { ...p, loading: false, error: err.message }); }
   };
   const saveEdits = () => {
@@ -445,22 +445,31 @@ WHERE ${r.column} = ${keyLiteral(refsOf.value)}` });
     if (!t || !result || !alias || !pendingCount) return;
     const byRow: Record<number, Record<string, SqlValue>> = {};
     for (const [k, v] of Object.entries(tui.edits)) { const [ri, c] = k.split(':').map(Number); (byRow[ri] ||= {})[colName(c)] = v; }
-    const bodies = Object.entries(byRow).map(([ri, set]) => ({ ri: Number(ri), body: { alias: alias.alias, op: 'update' as const, db: t.db, table: t.table, pk: Object.fromEntries(t.pk.map(i => [colName(i), result.rows[Number(ri)][i]])), set, dryRun: true } }));
-    openEditPreview('save', bodies, `${alias.prod ? 'Change' : 'Save'} ${pendingCount} value${pendingCount === 1 ? '' : 's'} in ${t.table}`, `Save ${bodies.length} row${bodies.length === 1 ? '' : 's'}`);
+    // Rows given exactly the same change (same columns, same values) share one statement: WHERE id IN (…).
+    const groups = new Map<string, { ris: number[]; set: Record<string, SqlValue> }>();
+    for (const [ri, set] of Object.entries(byRow)) {
+      const sig = JSON.stringify(Object.entries(set).sort(([a], [b]) => a.localeCompare(b)));
+      const g = groups.get(sig);
+      if (g) g.ris.push(Number(ri)); else groups.set(sig, { ris: [Number(ri)], set });
+    }
+    const keyOf = (ri: number) => Object.fromEntries(t.pk.map(i => [colName(i), result.rows[ri][i]]));
+    const bodies = [...groups.values()].map(({ ris, set }) => ({ ris, body: { alias: alias.alias, op: 'update' as const, db: t.db, table: t.table, pk: ris.length === 1 ? keyOf(ris[0]) : ris.map(keyOf), set, dryRun: true } }));
+    const rowCount = Object.keys(byRow).length;
+    openEditPreview('save', bodies, `${alias.prod ? 'Change' : 'Save'} ${pendingCount} value${pendingCount === 1 ? '' : 's'} in ${t.table}`, `Save ${rowCount} row${rowCount === 1 ? '' : 's'}`);
   };
   const deleteRow = (ri: number) => {
     const t = editInfo?.target;
     if (!t || !result || !alias) return;
     if (pendingCount && !alias.prod) { actions.toast('Save or discard the unsaved changes first.', 'error'); return; }
-    openEditPreview('delete', [{ ri, body: { alias: alias.alias, op: 'delete', db: t.db, table: t.table, pk: Object.fromEntries(t.pk.map(i => [colName(i), result.rows[ri][i]])), dryRun: true } }], `Delete a row from ${t.table}`, 'Delete row');
+    openEditPreview('delete', [{ ris: [ri], body: { alias: alias.alias, op: 'delete', db: t.db, table: t.table, pk: Object.fromEntries(t.pk.map(i => [colName(i), result.rows[ri][i]])), dryRun: true } }], `Delete a row from ${t.table}`, 'Delete row');
   };
-  // Runs the previewed statements one by one; a failure stops the rest, and what was saved stays saved (and shows in the grid).
+  // Runs the previewed statements one by one (each may cover several rows); a failure stops the rest, and what was saved stays saved (and shows in the grid).
   const confirmEdit = async () => {
     const p = editPrev;
     if (!p || p.readOnly) return;
     const mark = (i: number, patch: Partial<EditItem>) => setEditPrev(x => x && { ...x, items: x.items.map((it, j) => j === i ? { ...it, ...patch } : it) });
     for (let i = 0; i < p.bodies.length; i++) {
-      const { ri, body } = p.bodies[i];
+      const { ris, body } = p.bodies[i];
       mark(i, { status: 'running' });
       try {
         await api.sqlEdit({ ...body, dryRun: false });
@@ -468,14 +477,14 @@ WHERE ${r.column} = ${keyLiteral(refsOf.value)}` });
         setResults(x => {
           const r = x[p.key];
           if (!r) return x;
-          const rows = r.rows.slice();
-          if (p.kind === 'delete') rows.splice(ri, 1);
-          else rows[ri] = rows[ri].map((v, c) => { const k = columns[c] && colName(c); return k && body.set && k in body.set ? body.set[k] : v; });
+          let rows = r.rows.slice();
+          if (p.kind === 'delete') rows = rows.filter((_, j) => !ris.includes(j));
+          else for (const ri of ris) rows[ri] = rows[ri].map((v, c) => { const k = columns[c] && colName(c); return k && body.set && k in body.set ? body.set[k] : v; });
           return { ...x, [p.key]: { ...r, rows, version: r.version + 1 } };
         });
         setUi(u => {
           const cur = u[p.key]; if (!cur) return u;
-          const edits = Object.fromEntries(Object.entries(cur.edits).filter(([k]) => Number(k.split(':')[0]) !== ri));
+          const edits = Object.fromEntries(Object.entries(cur.edits).filter(([k]) => !ris.includes(Number(k.split(':')[0]))));
           return { ...u, [p.key]: { ...cur, edits, selection: p.kind === 'delete' ? null : cur.selection } };
         });
       } catch (err: any) {
