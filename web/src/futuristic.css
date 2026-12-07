@@ -1,0 +1,98 @@
+/* ==== Futuristic layer ====================================================================================
+   Aurora backdrop, glass chrome, the animated mark and the bottom dock. Everything here is decoration over the tokens in
+   styles.css; prefers-reduced-motion switches all of the motion off (the rule near the top of styles.css covers every animation). */
+:root {
+  --glow: color-mix(in srgb, var(--accent) 45%, transparent);
+  --aurora-a: light-dark(rgba(29, 92, 230, 0.10), rgba(79, 214, 255, 0.24));
+  --aurora-b: light-dark(rgba(122, 61, 240, 0.09), rgba(165, 131, 255, 0.21));
+  --grid: light-dark(rgba(20, 40, 90, 0.05), rgba(120, 190, 255, 0.045));
+  --mark-fill: light-dark(rgba(255, 255, 255, 0.78), rgba(5, 9, 17, 0.84));
+  --font-brand: "Space Grotesk Variable", var(--font-display);
+}
+@property --spin { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+
+#root { position: relative; z-index: 1; }
+body::before, body::after { content: ""; position: fixed; pointer-events: none; z-index: 0; }
+body::before {
+  inset: -18%;
+  background:
+    radial-gradient(38% 34% at 18% 22%, var(--aurora-a), transparent 72%),
+    radial-gradient(34% 38% at 82% 16%, var(--aurora-b), transparent 72%),
+    radial-gradient(44% 38% at 58% 96%, var(--aurora-a), transparent 74%);
+  animation: aurora 32s ease-in-out infinite alternate; will-change: transform;
+}
+body::after {
+  inset: 0; background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 46px 46px; -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000, transparent 75%); mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000, transparent 75%);
+}
+@keyframes aurora { from { transform: translate3d(-2%, -1%, 0) rotate(-2deg) scale(1); } to { transform: translate3d(3%, 2%, 0) rotate(3deg) scale(1.08); } }
+
+/* Glass chrome: the bars let the backdrop through, and a live gradient hairline runs under the title bar. */
+.titlebar, .statusbar { background: color-mix(in srgb, var(--surface) 52%, transparent); backdrop-filter: blur(20px) saturate(1.7); }
+.titlebar { border-bottom-color: transparent; }
+.titlebar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--accent), var(--accent-2), transparent); background-size: 220% 100%; opacity: 0.55; animation: hairline 9s linear infinite; pointer-events: none; }
+@keyframes hairline { from { background-position: 0% 0; } to { background-position: -220% 0; } }
+.statusbar { border-top-color: color-mix(in srgb, var(--line) 70%, transparent); }
+.sidebar { background: color-mix(in srgb, var(--surface) 46%, transparent); backdrop-filter: blur(16px) saturate(1.5); }
+.search-pill { background: color-mix(in srgb, var(--raised) 45%, transparent); backdrop-filter: blur(8px); }
+.search-pill:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); box-shadow: 0 0 22px -10px var(--glow); }
+
+/* Selection and primary actions glow instead of just filling. */
+.row[aria-current="true"], .row.is-selected { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 4%, transparent)); box-shadow: inset 2px 0 0 var(--accent), 0 0 24px -14px var(--glow); }
+.btn:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong)); }
+.btn.primary { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 22px -6px color-mix(in srgb, var(--accent) 80%, transparent); }
+.btn.primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 30px -6px color-mix(in srgb, var(--accent) 90%, transparent); }
+.input:focus { box-shadow: var(--ring), 0 0 26px -10px var(--glow); }
+.tab[aria-selected="true"] { background: color-mix(in srgb, var(--surface) 72%, transparent); box-shadow: inset 0 0 0 1px var(--line), 0 -6px 18px -10px var(--glow); }
+.tab[aria-selected="true"]::after { box-shadow: 0 0 12px 1px var(--glow); }
+
+/* The mark */
+.logo-btn { display: flex; align-items: center; padding: 2px 10px 2px 4px; border-radius: 12px; transition: background 0.15s var(--ease); }
+.logo-btn:hover { background: var(--hover); }
+.fleet-logo { display: inline-flex; align-items: center; gap: 10px; }
+.brand { font-family: var(--font-brand); font-size: 13.5px; font-weight: 700; letter-spacing: 0.34em; background: linear-gradient(100deg, var(--fg) 0%, var(--accent) 40%, var(--accent-2) 60%, var(--fg) 100%); background-size: 240% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: brandflow 10s linear infinite; }
+@keyframes brandflow { from { background-position: 100% 0; } to { background-position: -140% 0; } }
+.fleet-mark { overflow: visible; flex: none; --mark-a: var(--accent); --mark-b: var(--accent-2); filter: drop-shadow(0 0 7px var(--glow)); transition: filter 0.4s var(--ease); }
+.fleet-mark * { transform-box: view-box; }
+.mark-track { fill: none; stroke: color-mix(in srgb, var(--accent) 38%, transparent); stroke-width: 0.5; }
+.mark-ship { fill: var(--accent); filter: drop-shadow(0 0 2.5px var(--accent)); }
+.mark-ship.alt { fill: var(--accent-2); filter: drop-shadow(0 0 2.5px var(--accent-2)); }
+.mark-hull { transform-origin: 20px 20px; animation: hull 4.6s ease-in-out infinite; }
+.mark-glow { transform-origin: 20px 20px; animation: markglow 4.6s ease-in-out infinite; }
+.mark-shine { opacity: 0.7; animation: shine 5.2s ease-in-out infinite; }
+@keyframes hull { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
+@keyframes markglow { 0%, 100% { opacity: 0.55; transform: scale(0.94); } 50% { opacity: 1; transform: scale(1.06); } }
+@keyframes shine { 0%, 52% { transform: translateX(0); opacity: 0; } 60% { opacity: 0.75; } 100% { transform: translateX(36px); opacity: 0; } }
+.fleet-mark[data-state="working"] .mark-hull, .fleet-mark[data-state="working"] .mark-glow { animation-duration: 1.7s; }
+.fleet-mark[data-state="working"] .mark-shine { animation-duration: 2.4s; }
+.fleet-mark[data-state="attention"] { --mark-a: var(--warn); --mark-b: var(--serious); filter: drop-shadow(0 0 9px color-mix(in srgb, var(--warn) 60%, transparent)); }
+.fleet-mark[data-state="attention"] .mark-ship { fill: var(--warn); filter: drop-shadow(0 0 3px var(--warn)); }
+.fleet-mark[data-state="attention"] .mark-ship.alt { fill: var(--serious); }
+.fleet-mark[data-state="attention"] .mark-track { stroke: color-mix(in srgb, var(--warn) 40%, transparent); }
+.fleet-mark[data-state="attention"] .mark-hull { animation-duration: 1.2s; }
+.fleet-mark[data-state="offline"] { filter: grayscale(1) opacity(0.5); }
+.fleet-mark[data-state="offline"] * { animation: none; }
+
+/* The dock */
+.dock-row { display: flex; justify-content: center; padding: 6px 12px 8px; position: relative; z-index: 15; pointer-events: none; }
+.dock { pointer-events: auto; position: relative; display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-radius: 22px; background: color-mix(in srgb, var(--surface) 58%, transparent); backdrop-filter: blur(24px) saturate(1.9); box-shadow: 0 14px 44px -14px rgba(0, 0, 0, 0.65), 0 0 36px -16px var(--glow), inset 0 1px 0 color-mix(in srgb, var(--fg) 7%, transparent); }
+.dock::before { content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; pointer-events: none; background: conic-gradient(from var(--spin), color-mix(in srgb, var(--line-strong) 80%, transparent) 0 55%, var(--accent) 72%, var(--accent-2) 86%, color-mix(in srgb, var(--line-strong) 80%, transparent) 100%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: dockspin 7s linear infinite; }
+@keyframes dockspin { to { --spin: 360deg; } }
+.dock-group { display: flex; align-items: center; gap: 2px; }
+.dock-sep { width: 1px; height: 24px; margin: 0 6px; background: linear-gradient(transparent, var(--line-strong), transparent); }
+.dock-slot { position: relative; display: flex; }
+.dock-item { position: relative; display: flex; align-items: center; height: 40px; padding: 0 12px; border-radius: 15px; color: var(--fg-muted); transition: transform 0.24s var(--ease), color 0.15s var(--ease), background 0.2s var(--ease), box-shadow 0.25s var(--ease); }
+.dock-icon { display: grid; place-items: center; transition: filter 0.2s var(--ease), color 0.2s var(--ease); }
+.dock-label { max-width: 0; margin-left: 0; opacity: 0; overflow: hidden; white-space: nowrap; font-family: var(--font-brand); font-size: 12.5px; font-weight: 600; letter-spacing: 0.03em; transition: max-width 0.34s var(--ease), margin 0.34s var(--ease), opacity 0.22s var(--ease); }
+.dock-item:hover { color: var(--fg); background: var(--hover); transform: translateY(-4px) scale(1.1); }
+.dock-slot:hover + .dock-slot .dock-item, .dock-slot:has(+ .dock-slot:hover) .dock-item { transform: translateY(-1.5px) scale(1.04); }
+.dock-item:hover .dock-icon { color: var(--accent); }
+.dock-item[aria-current="page"] { color: var(--fg); background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 24%, transparent), color-mix(in srgb, var(--accent-2) 20%, transparent)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent), 0 0 26px -8px var(--glow); }
+.dock-item[aria-current="page"] .dock-icon { color: var(--accent); filter: drop-shadow(0 0 6px var(--glow)); }
+.dock-item[aria-current="page"] .dock-label { max-width: 96px; margin-left: 8px; opacity: 1; }
+.dock-item[aria-current="page"]::after { content: ""; position: absolute; left: 26%; right: 26%; bottom: -7px; height: 2px; border-radius: 2px; background: var(--grad); box-shadow: 0 0 12px 1px var(--glow); animation: rise 0.3s var(--ease); }
+.dock-badge { position: absolute; top: 2px; right: 2px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: var(--warn); color: #1a1000; font-size: 9.5px; font-weight: 700; line-height: 15px; text-align: center; box-shadow: 0 0 0 2px var(--surface), 0 0 12px var(--warn); animation: pulse 1.6s ease-in-out infinite; }
+.dock-pop { position: absolute; top: -5px; right: -4px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--raised); color: var(--fg-muted); opacity: 0; transform: scale(0.7); transition: opacity 0.15s var(--ease), transform 0.2s var(--ease), color 0.15s; }
+.dock-slot:hover .dock-pop, .dock-pop:focus-visible { opacity: 1; transform: none; }
+.dock-pop:hover { color: var(--accent); }
+@media (max-width: 760px) { .dock-item[aria-current="page"] .dock-label { max-width: 0; margin: 0; opacity: 0; } .dock-item { padding: 0 10px; } }

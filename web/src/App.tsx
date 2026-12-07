@@ -7,6 +7,7 @@ import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { Main } from './components/Main';
 import { StatusStrip } from './components/StatusStrip';
+import { Dock } from './components/Dock';
 import { CommandPalette } from './components/CommandPalette';
 import { Toast } from './components/ui';
 import { Notifier } from './components/Notifier';
@@ -48,7 +49,7 @@ export function App() {
   );
 
   return (
-    <div className="grid h-full grid-rows-[44px_1fr_28px] bg-bg text-fg">
+    <div className="app-shell grid h-full grid-rows-[44px_1fr_auto_28px] text-fg">
       <TitleBar />
       <div className="grid min-h-0" style={{ gridTemplateColumns: collapsed ? '1fr' : 'auto 1fr' }}>
         {!collapsed && <Sidebar />}
@@ -57,6 +58,7 @@ export function App() {
           {collapsed && <button className="sidebar-edge collapsed" style={{ left: 0, right: 'auto', borderRadius: '0 8px 8px 0' }} aria-label="Show sidebar" title={`Show sidebar (${MOD}B)`} onClick={actions.toggleSidebar}><ChevronRight size={14} aria-hidden="true" /></button>}
         </div>
       </div>
+      <Dock />
       <StatusStrip />
       <CommandPalette />
       <ShortcutsOverlay />

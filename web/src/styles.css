@@ -1,24 +1,25 @@
 @import "tailwindcss";
+@import "@fontsource-variable/space-grotesk";
 
 /* Tokens. Components use these names only; raw hex lives here and nowhere else.
    Every colour is a light-dark() pair, so "system" follows the OS and an explicit theme just pins color-scheme. */
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f4f4f1, #090b0e);
-  --surface: light-dark(#ffffff, #0f1216);
-  --raised: light-dark(#eeeeea, #161a20);
-  --hover: light-dark(#e9e9e4, #1a1f27);
-  --selected: light-dark(#e8ecff, #182140);
-  --line: light-dark(#e5e5df, #1e232b);
-  --line-strong: light-dark(#d0d0c8, #2d3541);
-  --fg: light-dark(#13151a, #eceef3);
-  --fg-muted: light-dark(#565c68, #a2aab8);
-  --fg-faint: light-dark(#8b919d, #6a7280);
-  --accent: light-dark(#4a63e6, #8ca0ff);
-  --accent-2: light-dark(#7a56ec, #b79bff);
-  --accent-fg: light-dark(#ffffff, #090c1b);
-  --accent-soft: light-dark(#eceffe, #172041);
-  --good: light-dark(#157f48, #4cc783); --warn: light-dark(#9d6300, #f0b84a); --serious: light-dark(#bf4d17, #f08a5d); --crit: light-dark(#c03131, #f2706a); --info: var(--accent);
+  --bg: light-dark(#eef1f6, #04060b);
+  --surface: light-dark(#ffffff, #090c13);
+  --raised: light-dark(#e8ecf3, #0f131c);
+  --hover: light-dark(#e2e8f2, #151b28);
+  --selected: light-dark(#e2eaff, #0c2236);
+  --line: light-dark(#dfe4ee, #172030);
+  --line-strong: light-dark(#c9d1e0, #26344c);
+  --fg: light-dark(#0f1420, #e8f0fa);
+  --fg-muted: light-dark(#4f5a6e, #9aa9c0);
+  --fg-faint: light-dark(#85909f, #62718a);
+  --accent: light-dark(#1d5ce6, #4fd6ff);
+  --accent-2: light-dark(#7a3df0, #a583ff);
+  --accent-fg: light-dark(#ffffff, #021018);
+  --accent-soft: light-dark(#e6edff, #0a2232);
+  --good: light-dark(#157f48, #3ee6a0); --warn: light-dark(#9d6300, #ffc857); --serious: light-dark(#bf4d17, #ff9a62); --crit: light-dark(#c03131, #ff6b7a); --info: var(--accent);
   --good-soft: light-dark(#e0f4e8, #12291e); --warn-soft: light-dark(#fbf0d4, #2b2210); --crit-soft: light-dark(#fbe1e0, #321919);
   --grad: linear-gradient(135deg, var(--accent), var(--accent-2));
   --shadow-sm: 0 1px 2px light-dark(rgba(20, 24, 40, 0.06), rgba(0, 0, 0, 0.4)), 0 1px 1px light-dark(rgba(20, 24, 40, 0.04), rgba(0, 0, 0, 0.25));
@@ -26,7 +27,7 @@
   --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
   --radius: 8px; --radius-lg: 14px; --row: 30px;
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Space Grotesk Variable", "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --mono: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
@@ -51,10 +52,6 @@ html, body, #root { height: 100%; }
 body {
   margin: 0; color: var(--fg); font-family: var(--font); font-size: 13.5px; line-height: 1.45; letter-spacing: -0.003em; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
   background: var(--bg);
-  background-image:
-    radial-gradient(900px 420px at 78% -8%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%),
-    radial-gradient(700px 380px at 6% 108%, color-mix(in srgb, var(--accent-2) 7%, transparent), transparent 70%);
-  background-attachment: fixed;
 }
 * { box-sizing: border-box; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -374,8 +371,6 @@ dialog label { display: grid; gap: 4px; margin-bottom: 10px; font-size: 12px; co
 /* In the desktop app (desktop/) the title bar is the window's: drag the window by it, and keep clear of the window buttons drawn over its right end. */
 :root[data-shell="desktop"] .titlebar { -webkit-app-region: drag; padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 14px); }
 :root[data-shell="desktop"] .titlebar :is(button, a, input, nav) { -webkit-app-region: no-drag; }
-.logo-mark { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; background: var(--grad); color: var(--accent-fg); box-shadow: 0 2px 10px -2px color-mix(in srgb, var(--accent) 70%, transparent); }
-.brand { font-family: var(--font-display); font-size: 15px; font-weight: 700; letter-spacing: -0.02em; }
 .search-pill { display: flex; align-items: center; gap: 8px; height: 30px; width: 100%; max-width: 460px; margin: 0 auto; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: color-mix(in srgb, var(--raised) 60%, transparent); color: var(--fg-muted); font-size: 12.5px; transition: border-color 0.12s var(--ease), background 0.12s var(--ease); }
 .search-pill:hover { border-color: var(--line-strong); background: var(--raised); }
 .sidebar { background: color-mix(in srgb, var(--surface) 70%, var(--bg)); border-right: 1px solid var(--line); }
@@ -588,3 +583,5 @@ textarea.rich-code-body { display: block; width: 100%; padding: 10px 12px; borde
 .sql-clock { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 24px; text-align: center; max-width: 90%; }
 .sql-clock-time { font-family: var(--mono); font-size: 34px; font-weight: 600; letter-spacing: -0.02em; color: var(--fg); line-height: 1.1; }
 .sql-tab-time { flex: none; font-size: 10.5px; color: var(--accent); }
+
+@import "./futuristic.css";

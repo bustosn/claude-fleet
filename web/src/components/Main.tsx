@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, type PointerEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, type PointerEvent } from 'react';
 import { actions, tabKey, useStore, type View } from '../lib/store';
 import { OverviewView } from '../views/OverviewView';
 import { ChatView } from '../views/ChatView';
@@ -23,7 +23,15 @@ const IdeView = lazy(() => import('../ide/IdeView').then(m => ({ default: m.IdeV
 export function Main() {
   const view = useStore(s => s.view), other = useStore(s => s.other), focus = useStore(s => s.focus), ratio = useStore(s => s.splitRatio);
   const row = useRef<HTMLDivElement>(null);
-  if (!other) return <main className="flex min-h-0 min-w-0 flex-col bg-bg"><TabStrip /><ViewBody view={view} /></main>;
+  // A short rise-and-fade when you move to another place. Done on the element, not by remounting, so no view loses its state.
+  const main = useRef<HTMLElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    main.current?.animate([{ opacity: 0.35, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' });
+  }, [view.kind]);
+  if (!other) return <main ref={main} className="flex min-h-0 min-w-0 flex-col"><TabStrip /><ViewBody view={view} /></main>;
   // Split: the focused view and the one beside it, each keyed by its tab so swapping focus keeps both mounted.
   const left = focus === 0 ? view : other, right = focus === 0 ? other : view;
   const drag = (e: PointerEvent<HTMLDivElement>) => {
@@ -40,7 +48,7 @@ export function Main() {
     </div>
   );
   return (
-    <main className="flex min-h-0 min-w-0 flex-col bg-bg">
+    <main ref={main} className="flex min-h-0 min-w-0 flex-col">
       <TabStrip />
       <div ref={row} className="flex min-h-0 flex-1">
         {pane(left, 0)}
