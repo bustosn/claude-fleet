@@ -19,10 +19,11 @@ import { JiraClient, JiraWatcher, ticketKey } from './jira.js';
 import { SqlManager } from './sql.js';
 import { QaManager } from './qa.js';
 import { SavedQueries, Snippets, defaultSnippets } from './sqlSaved.js';
+import { ChatNotes } from './chatNotes.js';
 import { usageReport } from './usage.js';
 import { conversationHistory, exportMarkdown } from './sources/conversations.js';
 import { listMcpConfig, putMcpConfig, removeMcpConfig } from './mcpConfig.js';
-import { PAGE_CSP, openFile, openFolder, preview, previewAsset, rawImage, statRefs, suggestFiles } from './files.js';
+import { ARTIFACT_CSP, PAGE_CSP, openFile, openFolder, preview, previewAsset, rawImage, statRefs, suggestFiles } from './files.js';
 import { ConflictError, Ide } from './ide.js';
 import { grep } from './ideGrep.js';
 import * as git from './ideGit.js';
@@ -54,6 +55,7 @@ herdr.on('change', () => collector.publish());
 const sql = new SqlManager(config.sql, teleport, stateDir);
 const saved = new SavedQueries(stateDir, a => sql.aliases().some(x => x.alias === a));
 const snippets = new Snippets(stateDir, defaultSnippets(CASE_JOINS));
+const notes = new ChatNotes(path.join(stateDir, `chat-notes-${config.port}.json`));
 chats.terminals = terminals; chats.teleport = teleport; chats.sql = sql; chats.shellDir = path.join(stateDir, 'shell'); chats.attachDir = path.join(stateDir, 'attachments');
 terminals.on('change', () => collector.publish());
 const dialogues = new DialogueManager(chats);
@@ -296,6 +298,11 @@ app.post('/api/chats/:id/mcp/:name/:action', async (req, res) => {
     res.json(await c.mcpList());
   } catch (e: any) { res.status(409).json({ error: String(e.message || e) }); }
 });
+// The person's own notepad for a chat (the Notes pane). Not sent to Claude.
+app.get('/api/chats/:id/notes', (req, res) => res.json(notes.get(req.params.id)));
+app.put('/api/chats/:id/notes', (req, res) => {
+  try { res.json(notes.set(req.params.id, typeof req.body?.text === 'string' ? req.body.text : '')); } catch (err) { res.status(400).json({ error: errText(err) }); }
+});
 // Files named in a chat: which exist (so only real ones become links), a preview, and opening them outside Fleet. Paths resolve from the chat's folder.
 app.post('/api/chats/:id/files/resolve', (req, res) => {
   const c = chats.get(req.params.id); if (!c) return res.status(404).json({ error: 'no such chat' });
@@ -320,7 +327,7 @@ app.get('/api/chats/:id/page/*', (req, res) => {
     let p = String((req.params as any)[0] || ''); // Express has already decoded it
     if (!/^[a-zA-Z]:\//.test(p) && !p.startsWith('/')) p = `/${p}`; // POSIX absolute paths lose their first slash in the URL
     const { abs, type } = previewAsset(c.cwd, p);
-    res.set({ 'Content-Type': type, 'Content-Security-Policy': PAGE_CSP, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).sendFile(abs);
+    res.set({ 'Content-Type': type, 'Content-Security-Policy': req.query.artifact === '1' ? ARTIFACT_CSP : PAGE_CSP, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).sendFile(abs);
   } catch { res.status(404).end(); }
 });
 app.post('/api/chats/:id/file/open', (req, res) => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PAGE_CSP, previewAsset } from './files.js';
+import { ARTIFACT_CSP, PAGE_CSP, previewAsset } from './files.js';
 
 test('previewAsset serves pages and their assets, and nothing else', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'page-'));
@@ -18,4 +18,12 @@ test('the page CSP allows no network and keeps the sandbox', () => {
   assert.match(PAGE_CSP, /connect-src 'none'/);
   assert.match(PAGE_CSP, /sandbox allow-scripts$/);
   assert.doesNotMatch(PAGE_CSP, /allow-same-origin/);
+});
+
+test('the artifact policy adds the artifact CDNs but keeps the page off the network and out of Fleet', () => {
+  assert.match(ARTIFACT_CSP, /script-src 'self' https:\/\/cdnjs\.cloudflare\.com/);
+  assert.match(ARTIFACT_CSP, /style-src 'self' https:\/\/fonts\.googleapis\.com/);
+  assert.match(ARTIFACT_CSP, /connect-src 'none'/);
+  assert.match(ARTIFACT_CSP, /sandbox allow-scripts$/);
+  assert.doesNotMatch(ARTIFACT_CSP, /allow-same-origin/);
 });

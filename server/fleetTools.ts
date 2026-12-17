@@ -40,7 +40,7 @@ export function createFleetServer(mgr: ChatManager, self: Chat) {
           const c = mgr.open({ cwd: cwd || self.cwd, model: model || undefined, permissionMode: plan_mode ? 'plan' : undefined });
           if (title) c.label = title;
           c.send(handoff, { kind: 'peer', fromChatId: self.id, fromTitle: self.title });
-          return text(`Started "${c.title}" (${c.id}) in ${c.cwd} and delivered the handoff. It is working now. Tell the person its name so they can switch to it.`);
+          return text(`Started "${c.title}" (${c.id}) in ${c.cwd} and delivered the handoff. It is working now. Tell the person about it with this exact markdown link, which they click to open it in a new tab: [${c.title}](fleet-chat:${c.id})`);
         } catch (err: any) { return fail(String(err.message || err)); }
       }),
 

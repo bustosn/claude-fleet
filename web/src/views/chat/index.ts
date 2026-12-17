@@ -2,6 +2,8 @@
 import './ChangesPane';
 import './PrPane';
 import './DetailsPane';
+import './ArtifactPane';
+import './NotesPane';
 import './panes/TerminalPane';
 
 export { PaneButtons, PaneHost, openPane, closePane, registerPane, usePaneArg, type PaneContext, type PaneDef } from './Panes';

@@ -159,7 +159,9 @@ dialog.file-viewer[open] { display: flex; flex-direction: column; }
 .file-lines .ln { display: inline-block; width: 5ch; margin-right: 16px; text-align: right; color: var(--fg-faint); user-select: none; }
 a.file-link { color: var(--accent); text-decoration: none; cursor: pointer; border-bottom: 1px dotted color-mix(in srgb, var(--accent) 50%, transparent); }
 a.file-link:hover { border-bottom-style: solid; }
-.msg a:not(.file-link) { color: var(--accent); }
+a.chat-link { color: var(--accent); text-decoration: none; cursor: pointer; border-bottom: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); }
+a.chat-link:hover { border-bottom-color: var(--accent); }
+.msg a:not(.file-link):not(.chat-link) { color: var(--accent); }
 dialog::backdrop { background: rgba(4, 6, 10, 0.55); backdrop-filter: blur(3px); }
 dialog h2 { margin: 0 0 14px; font-family: var(--font-display); font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
 dialog label { display: grid; gap: 4px; margin-bottom: 10px; font-size: 12px; color: var(--fg-muted); }
@@ -585,3 +587,6 @@ textarea.rich-code-body { display: block; width: 100%; padding: 10px 12px; borde
 .sql-tab-time { flex: none; font-size: 10.5px; color: var(--accent); }
 
 @import "./futuristic.css";
+/* The notes pane's rendered view: a task is ticked by clicking anywhere on its line, so the (disabled) checkbox itself lets the click through. */
+.notes-view { animation: none; padding: 12px; }
+.notes-view li.task { cursor: pointer; } .notes-view li.task input { pointer-events: none; }

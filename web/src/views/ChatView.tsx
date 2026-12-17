@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { promptDialog } from '../components/Dialog';
 import { EditableTitle, saveRename } from '../components/InlineRename';
 import { ArrowRight, Brain, Eye, Code2, ExternalLink, FileText, FolderOpen, Mic, MicOff, Paperclip, Pencil, Plug, Send, Square, Terminal as TerminalIcon, X } from 'lucide-react';
@@ -22,6 +22,7 @@ import { ALL_MODES, ContextPopover, DiffView, EFFORTS, FileMenu, MODES, Permissi
 import { MessageActions, RewindPicker, useEditLast, type Prompt } from './chat/Rewind';
 import { ForkButton } from './chat/Fork';
 import { ArtifactsButton } from './chat/Artifacts';
+import { chatArtifacts } from '../lib/artifacts';
 import { MsgMeta } from './chat/MsgMeta';
 import { FindBar, useFind } from './chat/find';
 import { FocusLine, focusItems } from './chat/focus';
@@ -332,6 +333,8 @@ function ChatPane({ chatId, draft, onRewound }: { chatId: string; draft: string;
         () => actions.toast('The browser blocked clipboard access.', 'error'));
       return;
     }
+    const chat = (e.target as HTMLElement).closest<HTMLElement>('a.chat-link');
+    if (chat?.dataset.chatId) { e.preventDefault(); actions.go({ kind: 'chat', chatId: chat.dataset.chatId, title: chat.textContent || undefined }); return; }
     const a = (e.target as HTMLElement).closest<HTMLElement>('a.file-link'); if (!a?.dataset.path) return;
     e.preventDefault();
     const path = a.dataset.path, line = a.dataset.line ? Number(a.dataset.line) : null;
@@ -347,7 +350,8 @@ function ChatPane({ chatId, draft, onRewound }: { chatId: string; draft: string;
     try { await api.rename(s.sessionId, next.trim()); actions.toast('Renamed'); } catch (err: any) { actions.toast(err.message, 'error'); }
   };
 
-  const paneCtx: PaneContext = { chatId, summary: s, status: state.status, todos: state.todos, edits: state.entries.filter(e => e.k === 'tool' && !!e.edit && !!e.result).length,
+  const artifacts = useMemo(() => chatArtifacts(state.entries), [state.entries]);
+  const paneCtx: PaneContext = { chatId, summary: s, artifacts, status: state.status, todos: state.todos, edits: state.entries.filter(e => e.k === 'tool' && !!e.edit && !!e.result).length,
     open: (id, arg) => openPane(chatId, id, arg), close: () => closePane(chatId) };
 
   return (

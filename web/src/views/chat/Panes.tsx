@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { X, type LucideIcon } from 'lucide-react';
 import type { ChatStatus, ChatSummary, TodoItem } from '../../lib/api';
+import type { ArtifactLink } from '../../lib/artifacts';
 
 // Panes on the right of a chat (Changes, PR, Details, and whatever else registers): a button each in the chat header, one open at a time,
 // the width dragged from the pane's left edge. Which pane is open and how wide is remembered per chat.
@@ -8,6 +9,8 @@ import type { ChatStatus, ChatSummary, TodoItem } from '../../lib/api';
 /** What a pane gets from the chat it sits beside. `edits` counts finished file edits, so a pane can refresh when files change. */
 export interface PaneContext {
   chatId: string; summary: ChatSummary | null; status: ChatStatus; todos: TodoItem[]; edits: number;
+  /** What this chat has published as artifacts, oldest first. */
+  artifacts: ArtifactLink[];
   /** Opens another pane of this chat (with an argument for it, see usePaneArg), or closes the open one. */
   open: (id: string, arg?: unknown) => void; close: () => void;
 }

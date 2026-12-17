@@ -33,3 +33,8 @@ test('markup in the source stays escaped', () => {
   assert.ok(!/<script|<b>q|<i>l/.test(html), html);
   assert.ok(!html.includes('onerror=1>'), html);
 });
+
+test('a fleet-chat link opens that chat as a tab', () => {
+  assert.equal(md('[Fix login](fleet-chat:abc-123)'), '<p><a class="chat-link" href="#" data-chat-id="abc-123" title="Open this chat in a new tab">Fix login</a></p>');
+  assert.ok(!md('[x](fleet-chat:a"onclick=1)').includes('chat-link'));
+});

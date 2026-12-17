@@ -41,6 +41,9 @@ function linkify(prose: string, isFile?: (path: string) => boolean, image?: (pat
     if (text != null) {
       const inner = text.replace(/\x60([^\x60]+)\x60/g, '<code>$1</code>');
       if (/^https?:\/\//i.test(target!)) return `<a href="${target}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
+      // [name](fleet-chat:<id>): a chat this one started; the click opens it as a tab.
+      const chat = /^fleet-chat:([\w-]+)$/.exec(target!);
+      if (chat) return `<a class="chat-link" href="#" data-chat-id="${chat[1]}" title="Open this chat in a new tab">${inner}</a>`;
       return fileLink(target!, inner) ?? inner;
     }
     // Sentence punctuation after a bare path is not part of it.

@@ -13,8 +13,8 @@ test('collects each published artifact once, oldest first, named from the file',
     tool({ file_path: win('opener-test.html') }, 'Published x at https://claude.ai/artifact/AAA111 (Version 2)'),
   ]);
   assert.deepEqual(links, [
-    { url: 'https://claude.ai/artifact/AAA111', title: 'opener test' },
-    { url: 'https://claude.ai/artifact/BBB222', title: 'second page' },
+    { url: 'https://claude.ai/artifact/AAA111', title: 'opener test', path: win('opener-test.html'), versions: 2 },
+    { url: 'https://claude.ai/artifact/BBB222', title: 'second page', path: win('second_page.html'), versions: 1 },
   ]);
 });
 
@@ -24,4 +24,9 @@ test('ignores errors, other tools and results with no artifact link', () => {
     { k: 'tool', name: 'Bash', input: '{}', result: { text: 'https://claude.ai/artifact/CCC333', isError: false } },
     tool({}, 'Listed 3 artifacts'),
   ]), []);
+});
+
+test('reads the bare path the server keeps as the tool input', () => {
+  const links = chatArtifacts([{ k: 'tool', name: 'Artifact', input: win('sql-features.html'), result: { text: 'Published at https://claude.ai/artifact/DDD444', isError: false } }]);
+  assert.deepEqual(links, [{ url: 'https://claude.ai/artifact/DDD444', title: 'sql features', path: win('sql-features.html'), versions: 1 }]);
 });

@@ -106,6 +106,13 @@ const PAGE_TYPES: Record<string, string> = {
 /** Scripts run, but the sandbox (no same-origin) gives the page an opaque origin and the CSP allows no network: it can only use files served by this route. */
 export const PAGE_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts";
 
+/** For a published artifact's source: PAGE_CSP plus the script and style hosts artifacts are allowed to load from (React, Tailwind, Google Fonts).
+ *  Still no network for the page's own code (connect-src 'none') and still an opaque origin, so a CDN script cannot reach Fleet or send anything out. */
+export const ARTIFACT_CSP = PAGE_CSP
+  .replace("script-src 'self'", "script-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://cdn.tailwindcss.com https://code.jquery.com")
+  .replace("style-src 'self'", "style-src 'self' https://fonts.googleapis.com")
+  .replace("font-src 'self'", "font-src 'self' https://fonts.gstatic.com");
+
 /** A file for the HTML/SVG preview frame, or a sibling it names. `p` is the path as served: absolute, or relative to the chat's folder. */
 export function previewAsset(cwd: string, p: string): { abs: string; type: string } {
   const abs = resolvePath(cwd, p);
